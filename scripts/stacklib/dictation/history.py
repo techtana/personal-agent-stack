@@ -16,7 +16,7 @@ import subprocess
 import tkinter as tk
 from pathlib import Path
 
-from .refinelog import REVERTIBLE
+from .refinelog import revertable_in_app
 
 FONT = "Segoe UI" if os.name == "nt" else "TkDefaultFont"
 MONO = "Cascadia Mono" if os.name == "nt" else "TkFixedFont"
@@ -161,7 +161,7 @@ class HistoryWindow:
         self.revert_button = self._button(frame, "Revert in the app", self._revert)
 
     def update_buttons(self, e: dict | None) -> None:
-        can_revert = bool(e and e.get("kind") == "refine" and e.get("status") in REVERTIBLE)
+        can_revert = bool(e and revertable_in_app(e))
         self.revert_button.configure(state="normal" if can_revert else "disabled")
 
     def labels(self, e: dict) -> tuple[str, str]:
@@ -263,6 +263,8 @@ class HistoryWindow:
                                                                    if e.get("mode") == "live" else ""))
         if e.get("note"):
             bits.append(str(e["note"]))
+        if e.get("source") == "plugin" and e.get("kind") == "refine" and e.get("status") == "replaced":
+            bits.append("undo it in Logseq: right-click the block's bullet > Put back the original")
         self.detail.configure(text="  ·  ".join(b for b in bits if b))
 
     # ---------------------------------------------------------------- actions

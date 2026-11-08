@@ -314,6 +314,7 @@ flowchart TB
 | `orchestrator/` | The agent tools MCP server and its job store |
 | `infrastructure/litellm/` | Gateway hooks (`custom_auth.py`, `custom_callbacks.py`) and the generated `config.yaml` |
 | `photosearch/` | The photo search service (its own environment) |
+| `integrations/logseq-refine/` | The Logseq refine plugin (JavaScript, built with npm); it calls voice typing's `/plugin/` routes |
 | `config/` | `installer.yaml` (every version, URL and model list), Open WebUI models and functions, ComfyUI workflows, Continue |
 | `policy/` | `privacy.yaml` (external models off), `web-filter.yaml` (blocked sites) |
 | `evals/` | Generated promptfoo gates per department |

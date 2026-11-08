@@ -76,5 +76,6 @@ uv run scripts/stack.py retro --days 7            # retrospective report (then /
 uv run scripts/stack.py dictate install|start|transcribe f.wav  # voice typing in any app (Whisper, Parakeet or Canary-Qwen, Ctrl+Alt+D); refine selected text (Ctrl+Alt+R; style menu Ctrl+Alt+Shift+R)
 uv run scripts/stack.py read-aloud install|voices|speak "text"  # optional: read selected text aloud (Kokoro on the CPU or Windows voices, Ctrl+Alt+S)
 uv run scripts/stack.py photos status|selftest     # photo search: counts only; self-test on generated pictures
+uv run scripts/stack.py logseq-plugin                  # Logseq refine plugin (integrations/logseq-refine): build it, copy its key
 scripts/claude-local.ps1 | .sh                    # Claude Code on the local gateway (profile B)
 ```

@@ -191,7 +191,8 @@ Setup does the following, in this order:
 1. Installs uv if it is missing (`Installing uv (astral.sh)...`).
 2. Detects your hardware and writes `machines/<HOST>.yaml`. `<HOST>` is your computer name. The file stays on this
    computer: git ignores it, so your computer name and folders never reach the public repository.
-3. Creates `.env` with new random values for `LITELLM_MASTER_KEY`, `ORCHESTRATOR_BEARER` and `WEBUI_SECRET_KEY`,
+3. Creates `.env` with new random values for `LITELLM_MASTER_KEY`, `ORCHESTRATOR_BEARER`, `WEBUI_SECRET_KEY`,
+   `DICTATION_BEARER` (Open WebUI's microphone) and `REFINE_BEARER` (the Logseq refine plugin),
    and for Claude Code's own keys `LITELLM_CLAUDE_KEY` and `ORCHESTRATOR_CLAUDE_BEARER`
    ([Claude's access to the stack](user-guide.md#claudes-access-to-the-stack)).
    It also adds an empty `ANTHROPIC_API_KEY`. It never overwrites values that are already there.
@@ -228,6 +229,10 @@ The bar under the steps covers the whole run, and the line under it names the ru
 how long it has been working when the step cannot tell. When setup finishes with Open WebUI on, **Open chat** opens it.
 A failed step does not stop the others; the window marks it with a cross and Ollama's or uv's message, and
 **Change choices and run again** goes back to the features page. Steps that already ran are quick the second time.
+
+Not part of setup: the Logseq refine plugin. Build it with **Set up** on its row under Voice typing on the
+tray's Features card (or `uv run scripts/stack.py logseq-plugin`), then load it in Logseq
+([details](user-guide.md#refine-a-logseq-block-from-its-right-click-menu)).
 
 Unattended setup (no questions; uses the folders already in the profile): `uv run scripts/stack.py setup`, or on
 Windows `.\scripts\setup.ps1 -Args @('--no-pull')`. `--no-pull` skips the model downloads and `--no-restart` leaves

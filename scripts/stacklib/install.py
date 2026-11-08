@@ -584,6 +584,7 @@ def ensure_env_file() -> dict[str, str]:
         ("DICTATION_BEARER", lambda: secrets.token_urlsafe(32)),  # Open WebUI's microphone -> voice typing
         # Claude Code's own keys for the gateway and the agent tools (claude_access.py), never the stack's
         *((k, lambda k=k: claude_access.new_key(k)) for k in claude_access.CLAUDE_KEYS),
+        ("REFINE_BEARER", lambda: secrets.token_urlsafe(32)),     # the Logseq refine plugin -> voice typing
     )
     for k, gen in generators:
         if not env.get(k):
