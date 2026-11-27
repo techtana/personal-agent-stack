@@ -54,6 +54,12 @@ SETTINGS = [
     Setting("services", "comfyui", "ComfyUI (images)", "bool",
             "Run ComfyUI at http://127.0.0.1:8188 for the chat's image button. Needs media.root and `stack.py setup`.",
             "comfyui", on_off=("native", "off")),
+    Setting("services", "photo_search", "Photo search", "bool",
+            "Private search of your photos, used only by Open WebUI's Photo search model. Needs `stack.py photos install`; "
+            "choose the folders in the Photos tab.", "photo_search", on_off=("native", "off")),
+    Setting("photo_search", "gpu", "Photo indexing on the GPU", "choice",
+            "auto: big backlogs use the GPU after chat has been idle for 10 minutes and step aside when you chat. "
+            "never: the CPU only (the first index then takes many hours).", "photo_search", ["auto", "never"]),
     Setting("ollama_env", "OLLAMA_KEEP_ALIVE", "Keep models loaded for", "choice",
             "How long an idle chat model stays in memory, gateway requests included; -1 holds its VRAM until Ollama stops.", "ollama", ["5m", "30m", "1h", "4h", "-1"]),
     Setting("ollama_env", "OLLAMA_KV_CACHE_TYPE", "KV cache precision", "choice",
@@ -71,6 +77,7 @@ EFFECT_TEXT = {
     "open_webui": "start or stop Open WebUI",
     "comfyui": "start or stop ComfyUI and turn Open WebUI's image button on or off",
     "ollama": "update Ollama's environment and restart Ollama (interrupts running requests)",
+    "photo_search": "start, stop or restart photo search",
 }
 
 
@@ -86,6 +93,7 @@ def current_values(profile: dict) -> dict[str, object]:
         "observability": profile["observability"],
         "services": profile["services"],
         "ollama_env": profile["ollama_env"],
+        "photo_search": profile.get("photo_search") or {},
     }
     out: dict[str, object] = {}
     for s in SETTINGS:
@@ -225,6 +233,13 @@ def apply(old_profile: dict, edits: dict[str, object], log=print) -> dict:
             log("Restarting Open WebUI so the image button follows ComfyUI...")
             services.stop(profile, ["open_webui"])
             services.start(profile, ["open_webui"])
+    if "photo_search" in effects:
+        services.stop(old_profile, ["photo_search"])
+        if profile["services"].get("photo_search") == "native":
+            problems = services.start(profile, ["photo_search"])
+            log(f"Photo search not started: {problems['photo_search']}" if "photo_search" in problems else "Photo search restarted")
+        else:
+            log("Photo search stopped")
     if "open_webui" in effects:
         if profile["services"].get("open_webui") == "native":
             services.start(profile, ["open_webui"])

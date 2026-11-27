@@ -1,8 +1,9 @@
 """Path guard (plan T08, decision D-M6): media tools and their caches stay inside the folders the owner allowed.
 
 `agent_access.allowed_roots` in machines/<HOST>.yaml lists those folders. An empty list means "ask the owner": every
-media path is refused until he fills it in. `model_store` and `OLLAMA_MODELS` predate the guard, so a path of theirs
-outside the list is only a warning.
+media path is refused until the owner fills it in. `model_store` and `OLLAMA_MODELS` predate the guard, so a path of
+theirs outside the list is only a warning. The private photo index is the one folder that must be OUTSIDE the list
+(photo search plan, decision P2): its program lives under media.root, its index somewhere agent sessions never go.
 """
 from __future__ import annotations
 
@@ -58,14 +59,42 @@ def media_paths(profile: dict) -> dict[str, str]:
             out[f"media.{key}"] = media[key]
     if media.get("hf_home"):
         out["media.hf_home"] = media["hf_home"]
+    ps = profile.get("photo_search") or {}
+    if photo_search_configured(profile) and ps.get("program_dir"):
+        out["photo_search.program_dir"] = ps["program_dir"]
     return out
+
+
+def photo_search_configured(profile: dict) -> bool:
+    return (profile.get("services") or {}).get("photo_search") == "native" or bool((profile.get("photo_search") or {}).get("data_dir"))
+
+
+def photo_index_errors(profile: dict) -> list[str]:
+    """The private photo index must be somewhere agent sessions never go (owner decision P2): outside every allowed
+    root, outside the repository (and so outside .run, Open WebUI's data and the logs)."""
+    if not photo_search_configured(profile):
+        return []
+    from . import REPO
+
+    data = ((profile.get("photo_search") or {}).get("data_dir") or "").strip()
+    if not data:
+        return ["photo_search.data_dir is empty: choose a folder for the private photo index outside the agent folders"]
+    if not _is_absolute(os.path.expandvars(os.path.expanduser(data))):
+        return [f"photo_search.data_dir = {data} must be a full path"]
+    errors = []
+    if inside(data, allowed_roots(profile)):
+        errors.append(f"photo_search.data_dir = {data} is inside agent_access.allowed_roots; the private photo index must "
+                      "be outside every folder agent sessions may use")
+    if inside(data, [str(REPO), str(profile.get("data_dir") or "")]):
+        errors.append(f"photo_search.data_dir = {data} is inside the repository; choose a folder outside it")
+    return errors
 
 
 def check(profile: dict) -> tuple[list[str], list[str]]:
     """(errors, warnings). Errors: a media path outside the allowed roots, or any media path while the list is
     empty. Warnings: the older Ollama model store outside the list."""
     roots = allowed_roots(profile)
-    errors: list[str] = []
+    errors: list[str] = photo_index_errors(profile)
     warnings: list[str] = []
     wanted = media_paths(profile)
     if wanted and not roots:

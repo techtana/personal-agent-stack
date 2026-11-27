@@ -176,9 +176,25 @@ def resolve_profile(name: str | None = None) -> dict:
         "model_store": m.get("model_store") or "",
         "data_dir": data_dir,
         "catalog": defaults.get("model_catalog", {}),
-        "media": resolve_media(defaults.get("media") or {}, m.get("media") or {}),
+        "media": (media := resolve_media(defaults.get("media") or {}, m.get("media") or {})),
+        "photo_search": resolve_photo_search(defaults.get("photo_search") or {}, m.get("photo_search") or {}, media),
         "agent_access": {"allowed_roots": list(((m.get("agent_access") or {}).get("allowed_roots")) or [])},
     }
+
+
+def resolve_photo_search(defaults: dict, machine: dict, media: dict) -> dict:
+    """The `photo_search:` section. `program_dir` defaults to <media.root>\\photo-search; environment variables in the
+    folders are expanded, so a machine file can say %LOCALAPPDATA%\\photo-index without naming the user."""
+    ps = {**defaults, **{k: v for k, v in machine.items() if v not in (None, "")}}
+    ps["thresholds"] = {**(defaults.get("thresholds") or {}), **(machine.get("thresholds") or {})}
+    for key in ("data_dir", "program_dir"):
+        if ps.get(key):
+            ps[key] = os.path.expandvars(str(ps[key]))
+    root = media.get("root") or ""
+    if not ps.get("program_dir") and root:
+        sep = "\\" if ":" in root[:3] or "\\" in root else "/"
+        ps["program_dir"] = sep.join([root.rstrip("\\/"), "photo-search"])
+    return ps
 
 
 def resolve_media(defaults: dict, machine: dict) -> dict:

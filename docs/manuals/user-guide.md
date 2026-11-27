@@ -98,6 +98,7 @@ Cloud tiers are shown but cannot be changed here. Turning them on is a deliberat
 | Orchestrator MCP | http://127.0.0.1:8765/mcp | Lets agents hand tasks to departments. |
 | Open WebUI | http://127.0.0.1:3000 | A chat interface. |
 | ComfyUI | http://127.0.0.1:8188 | Makes images for the chat's image button; its own page edits workflows. |
+| Photo search | http://127.0.0.1:8190 | Private photo search; answers only Open WebUI's Photo search model (no page of its own). |
 
 ## Making images
 
@@ -120,6 +121,36 @@ holds the card, which is slower.
 
 The chat model itself (`local-primary`) still cannot draw; it is a text model. "Draw me a picture" in a plain chat
 gets a text answer unless the image button is on.
+
+## Searching your photos
+
+Photo search finds your own photos by a description or by a photo. It runs on this computer, and only Open WebUI's
+**Photo search** model can use it: Claude and other tools have no access. Set it up once with the installer's
+photo-search option or `uv run scripts/stack.py photos install` (it downloads about 5 GB of models), then:
+
+1. Open the tray's **Photos** tab, click **Add folder...** for each folder of photos, and click **Save folders**.
+   The list is kept in the private index folder (`photo_search.data_dir`, `D:\photo-index` on SEKAIHOME), not in the
+   repository.
+2. Indexing starts by itself. A big first index waits until chat has been idle for 10 minutes, then takes the GPU
+   (the chat model is unloaded and loaded again afterwards). On SEKAIHOME that is about 4 photos a second: roughly an
+   hour for 15,000 photos. If you start chatting, it steps aside at once and
+   resumes after the next quiet 10 minutes. A few new photos are indexed on the CPU. The Photos tab shows progress;
+   **Pause** stops it.
+3. In Open WebUI, pick **Photo search** in the model list (or click **Open Photo search** in the tray), then:
+   - type a description: `dog on the beach at sunset`, in any language;
+   - or attach a photo, or a crop of one, to find **Exact copy or crop** (the crop is literally part of a photo),
+     **Same object** (the same thing photographed elsewhere) and **Similar** photos;
+   - add filters if you like: `after:2023-06 before:2023-09` (June to August 2023), `drive:E`, `top:48`.
+4. Click a thumbnail to open its details page: where the file is (every copy), the date, camera and size, and for a
+   match, the box where the crop or object was found. **Open full size** shows the original.
+
+What stays where: the chat keeps only thumbnails and links that stop working after a day; the path, date and camera
+are shown live by the photo service and never saved in the chat. Keep photo searches in their own chats: switching a
+photo chat to another model would send its history, including an attached photo, to that model. Open WebUI keeps the
+chats and attached photos in `.run\open-webui` inside the Agent Stack folder.
+
+Unplugged drives keep their photos in the index: they are still found, but cannot be opened or checked for exact
+copies until the drive is back. OneDrive files that are only in the cloud are skipped, not downloaded.
 
 ## Working with the departments
 

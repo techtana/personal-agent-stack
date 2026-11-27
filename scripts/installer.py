@@ -80,6 +80,8 @@ class Installer:
         self.openclaw = tk.BooleanVar(value=not d["openclaw_installed"] or bool(d["openclaw_state"]))
         self.media_root = tk.StringVar(value=d["media_root"])
         self.media = tk.BooleanVar(value=True)
+        self.photo_index = tk.StringVar(value=d["photo_index"])
+        self.photos = tk.BooleanVar(value=d["photos_installed"])
 
         self.store_msg = self._folder(f, "Models (Ollama)", "Downloaded models live here. Needs the most space; "
                                       "a fast internal drive loads models quicker than a USB one.", self.store, d["model_note"])
@@ -89,6 +91,11 @@ class Installer:
                                       "Image generation for the chat's image button: ComfyUI, PyTorch and the Z-Image-Turbo "
                                       "model (Apache-2.0). Agent sessions and media tools may use only this folder.",
                                       self.media_root, "Installed already: setup updates it." if d["media_installed"] else "")
+        self.photos_msg = self._folder(f, "Private photo index (photo search)",
+                                       "Search your own photos by description or by photo from Open WebUI only. This folder "
+                                       "holds thumbnails and search data for every photo, so it must be outside the media "
+                                       "folder and every folder agent sessions may use. Choose the folders to index later, "
+                                       "in the tray's Photos tab.", self.photo_index)
 
         opts = ttk.LabelFrame(f, text="Options", padding=10)
         opts.grid(sticky="ew", pady=(4, 0))
@@ -113,6 +120,8 @@ class Installer:
                             f"{d['openclaw_state'].lower()}; OpenClaw keeps a backup of its config)").grid(sticky="w")
         ttk.Checkbutton(opts, variable=self.media, command=self.validate,
                         text=f"Install ComfyUI and the image model in the media folder (about {install.MEDIA_GB:.0f} GB)").grid(sticky="w")
+        ttk.Checkbutton(opts, variable=self.photos, command=self.validate,
+                        text=f"Set up private photo search (needs the media folder; about {install.PHOTOS_GB:.0f} GB there)").grid(sticky="w")
         ttk.Checkbutton(opts, variable=self.start, text="Start the stack when setup finishes (tray app)").grid(sticky="w")
 
         self.error = ttk.Label(f, text="", foreground=ERROR_FG, wraplength=640)
@@ -125,7 +134,7 @@ class Installer:
         self.install_btn.pack(side="right", padx=(0, 8))
         self.root.bind("<Return>", lambda e: self.on_install())
         self.root.bind("<Escape>", lambda e: self.root.destroy())
-        for v in (self.store, self.tools, self.media_root):
+        for v in (self.store, self.tools, self.media_root, self.photo_index):
             v.trace_add("write", lambda *_: self.validate())
         self.validate()
 
@@ -182,6 +191,14 @@ class Installer:
             chk = install.check_dir(var.get(), need)
             label.configure(text=chk.message, foreground=OK_FG if chk.ok else ERROR_FG)
             ok &= chk.ok
+        if self.photos.get():
+            problem = "" if self.media.get() else "Photo search needs the media folder."
+            problem = problem or install.photo_index_problem(self.profile, self.photo_index.get().strip(), self.media_root.get().strip())
+            chk = install.check_dir(self.photo_index.get(), install.PHOTO_INDEX_GB)
+            self.photos_msg.configure(text=problem or chk.message, foreground=ERROR_FG if problem or not chk.ok else OK_FG)
+            ok &= not problem and chk.ok
+        else:
+            self.photos_msg.configure(text="Not chosen: no photo search.", foreground=MUTED_FG)
         self.install_btn.state(["!disabled"] if ok else ["disabled"])
         return ok
 
@@ -207,6 +224,8 @@ class Installer:
                 setup_openclaw=self.openclaw.get(),
                 setup_media=self.media.get(),
                 media_root=str(Path(self.media_root.get().strip()).expanduser()) if self.media.get() else "",
+                setup_photos=self.photos.get(),
+                photo_index=str(Path(self.photo_index.get().strip()).expanduser()) if self.photos.get() else "",
             )
             install.spawn_worker(plan)
         except (OSError, ValueError, RuntimeError) as e:

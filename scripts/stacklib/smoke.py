@@ -163,3 +163,31 @@ def run_media(profile: dict) -> list[dict]:
     ok = bool(images) and status.get("status_str") == "success"
     rec("comfyui image (512 px, 4 steps)", ok, f"{time.time() - t0:.1f}s {images[0]['filename'] if images else status.get('status_str') or 'timed out'}")
     return results
+
+
+def run_photos(profile: dict) -> list[dict]:
+    """Photo search, without touching the owner's photos or index: the service answers its health check, refuses a
+    search without the key, the Photo search model is installed in Open WebUI, and the self-test passes on generated
+    pictures in a throwaway index."""
+    from . import photos
+
+    out: list[dict] = []
+
+    def rec(name: str, ok: bool, detail: str = "") -> None:
+        out.append({"test": name, "ok": ok, "detail": detail})
+        info(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}")
+
+    if not photos.enabled(profile):
+        rec("photo search enabled", False, "services.photo_search is off; run `uv run scripts/stack.py photos install`")
+        return out
+    base = f"http://127.0.0.1:{profile['ports']['photo_search']}"
+    code, body = _get(f"{base}/healthz", {})
+    rec("photo search health", code == 200 and body.get("ok") is True, str(code))
+    code, _ = _post(f"{base}/v1/search", {"text": "test"}, {}, timeout=30)
+    rec("search without the key is refused", code == 401, str(code))
+    problem = photos.pipe_state(profile)
+    rec("Photo search model in Open WebUI", not problem, problem)
+    report = photos.selftest(profile)
+    for c in report.get("checks", []):
+        rec(f"selftest: {c['name']}", c["ok"], c.get("detail", ""))
+    return out

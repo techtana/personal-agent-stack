@@ -23,6 +23,9 @@ Commands
   run           run one service in the foreground and restart it when it exits (what each task runs)
   tray          background tray app: runs the services; its window shows status, usage per model and settings
                 (--foreground, --status, --stop, --install-startup, --remove-startup)
+  photos        private photo search for Open WebUI: install, provision, status, index [--rebuild], pause, resume,
+                retry, selftest. There is no search command: only Open WebUI's Photo search model can search, and the
+                folders to index are chosen in the tray (they are personal paths)
 """
 from __future__ import annotations
 
@@ -169,6 +172,11 @@ def install_in_terminal():
                             setup_media=ask_yes(f"Install ComfyUI and the image model (about {install.MEDIA_GB:.0f} GB) "
                                                 f"in {d['media_root']}? Agent sessions and media tools may use only that folder."),
                             media_root=d["media_root"],
+                            setup_photos=(photos_q := ask_yes(
+                                f"Set up private photo search for Open WebUI (about {install.PHOTOS_GB:.0f} GB in the media "
+                                f"folder; its private index goes in {d['photo_index']}, outside the agent folders)?",
+                                default=False)),
+                            photo_index=d["photo_index"] if photos_q else "",
                             start_stack=ask_yes("Start the stack when setup finishes?"))
         install.save_paths(p, store)
         install.spawn_worker(plan)
@@ -293,9 +301,11 @@ def cmd_bench(a):
 
 def cmd_smoke(a):
     p = prof.resolve_profile()
-    res = smoke.run_media(p) if a.media_only else smoke.run(p, dept=a.dept, skip_mcp=a.skip_mcp)
+    res = smoke.run_media(p) if a.media_only else smoke.run_photos(p) if a.photos_only else smoke.run(p, dept=a.dept, skip_mcp=a.skip_mcp)
     if a.media and not a.media_only:
         res += smoke.run_media(p)
+    if a.photos and not a.photos_only:
+        res += smoke.run_photos(p)
     failed = [r for r in res if not r["ok"]]
     info(f"smoke: {len(res) - len(failed)}/{len(res)} passed")
     raise SystemExit(1 if failed else 0)
@@ -368,6 +378,42 @@ def cmd_media(a):
         info(media.gpu_mode(p, a.mode))
 
 
+def cmd_photos(a):
+    from stacklib import paths, photos
+
+    p = prof.resolve_profile()
+    if a.action == "install":
+        if not photos.data_dir(p):
+            die(f"set photo_search.data_dir in machines/{p['name']}.yaml first: a folder for the private index, outside "
+                "agent_access.allowed_roots (for example D:\\photo-index)")
+        errors, _ = paths.check({**p, "services": {**p["services"], "photo_search": "native"}})
+        if errors:
+            die("path guard: " + "; ".join(errors))
+        info(photos.install(p, lambda d=None, f=None: info(d) if d else None))
+        if not photos.enabled(p):
+            path = photos.save_settings(p, str(photos.data_dir(p) or ""))
+            info(f"photo search switched on in {path.name}; start it with `uv run scripts/stack.py up photo_search` or the tray")
+        return
+    if a.action == "provision":
+        info(photos.provision_pipe(p))
+        return
+    if a.action == "selftest":
+        report = photos.selftest(p, a.device)
+        for c in report.get("checks", []):
+            info(f"{'PASS' if c['ok'] else 'FAIL'}  {c['name']}  {c.get('detail', '')}")
+        if report.get("timings"):
+            info(f"timings: {json.dumps(report['timings'])} on {report.get('device')}")
+        raise SystemExit(0 if report.get("ok") else 1)
+    if a.action == "status":
+        info(photos.info_line(p))
+        info(photos.summary(photos.status(p)))
+        return
+    action = "rebuild" if a.action == "index" and a.rebuild else {"index": "scan"}.get(a.action, a.action)
+    ok, msg = photos.control(p, action)
+    (info if ok else warn)(msg)
+    raise SystemExit(0 if ok else 1)
+
+
 def cmd_retro(a):
     rest = [x for x in a.rest if x != "--"]
     raise SystemExit(subprocess.run([sys.executable, str(REPO / "scripts" / "retro.py"), *rest], cwd=REPO).returncode)
@@ -398,7 +444,9 @@ def main(argv=None):
     s = sub.add_parser("bench"); s.add_argument("--model", action="append"); s.add_argument("--num-ctx", type=int); s.add_argument("--tokens", type=int, default=256); s.add_argument("--runs", type=int, default=1); s.add_argument("--use-mmap", choices=["profile", "true", "false"], default="profile"); s.set_defaults(f=cmd_bench)
     s = sub.add_parser("smoke"); s.add_argument("--dept", default="docs"); s.add_argument("--skip-mcp", action="store_true")
     s.add_argument("--media", action="store_true", help="also make a small image through ComfyUI")
-    s.add_argument("--media-only", action="store_true", help="only the media checks"); s.set_defaults(f=cmd_smoke)
+    s.add_argument("--media-only", action="store_true", help="only the media checks")
+    s.add_argument("--photos", action="store_true", help="also check photo search (generated pictures only)")
+    s.add_argument("--photos-only", action="store_true", help="only the photo-search checks"); s.set_defaults(f=cmd_smoke)
     s = sub.add_parser("claude-env"); s.add_argument("--shell", choices=["powershell", "bash"], default="bash"); s.set_defaults(f=cmd_claude_env)
     s = sub.add_parser("why-routed"); s.add_argument("--last", type=int, default=10); s.add_argument("--days", type=int, default=7); s.set_defaults(f=cmd_why_routed)
     s = sub.add_parser("skills-sync", help="copy new or changed personal skills into skills/ (rules: skills/sync.yaml)")
@@ -406,6 +454,11 @@ def main(argv=None):
     s = sub.add_parser("media", help="ComfyUI and media models under media.root: check, install, provision, gpu chat|media")
     s.add_argument("action", choices=["check", "install", "provision", "gpu"]); s.add_argument("mode", nargs="?", choices=["chat", "media"])
     s.set_defaults(f=cmd_media)
+    s = sub.add_parser("photos", help="private photo search for Open WebUI: install, provision, status, index, pause, resume, retry, selftest")
+    s.add_argument("action", choices=["install", "provision", "status", "index", "pause", "resume", "retry", "selftest"])
+    s.add_argument("--rebuild", action="store_true", help="index: forget every vector and index again (after a model change)")
+    s.add_argument("--device", choices=["cpu", "cuda"], help="selftest: force the device")
+    s.set_defaults(f=cmd_photos)
     s = sub.add_parser("retro"); s.add_argument("rest", nargs=argparse.REMAINDER); s.set_defaults(f=cmd_retro)
     s = sub.add_parser("tray", help="background tray app that runs the services and shows their status")
     s.add_argument("--foreground", action="store_true"); s.add_argument("--status", action="store_true"); s.add_argument("--stop", action="store_true")

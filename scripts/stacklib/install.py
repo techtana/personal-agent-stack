@@ -22,7 +22,7 @@ from pathlib import Path
 import yaml
 
 from . import ENV_FILE, IS_WINDOWS, REPO, info, load_dotenv, warn, which
-from . import agents_build, claude_env, clients, disks, litellm_build, media, ollama, services, winget_build
+from . import agents_build, claude_env, clients, disks, litellm_build, media, ollama, photos, services, winget_build
 from . import profile as prof
 
 INSTALL_DIR = REPO / ".run" / "install"   # under the repository, not data_dir: it must not move while setup runs
@@ -61,6 +61,9 @@ class Plan:
     setup_openclaw: bool = False    # onboard OpenClaw if needed and make the gateway its only model endpoint
     setup_media: bool = True        # ComfyUI and the image model under media.root, when the profile has one
     media_root: str = ""            # chosen in the installer: written to media.root and agent_access.allowed_roots
+    setup_photos: bool = False      # private photo search for Open WebUI (program under media.root, index elsewhere)
+    photo_index: str = ""           # the private index folder: outside every agent folder. Never the folders to index:
+                                    # those are personal and chosen in the tray (this plan is written to install.log)
 
 
 @dataclass
@@ -171,6 +174,8 @@ def defaults(profile: dict) -> dict:
         "models_gb": pull_size_gb(profile, models),
         "media_root": default_media_root(profile, store),
         "media_installed": media.comfyui_installed(profile),
+        "photo_index": default_photo_index(profile, store),
+        "photos_installed": photos.installed(profile),
     }
 
 
@@ -214,6 +219,31 @@ def save_paths(profile: dict, model_store: str) -> Path:
 
 
 MEDIA_GB = 16.0    # ComfyUI with PyTorch (~4 GB) and the Z-Image-Turbo files (~12 GB)
+PHOTOS_GB = 9.0    # photo search: its environment (PyTorch is copied, not linked, on an exFAT drive) and ~5 GB of models
+PHOTO_INDEX_GB = 6.0  # thumbnails and vectors for ~50k photos
+
+
+def default_photo_index(profile: dict, model_store: str) -> str:
+    """The profile's photo_search.data_dir, else <models drive>\\photo-index: next to the media folder, not inside it."""
+    if (profile.get("photo_search") or {}).get("data_dir"):
+        return profile["photo_search"]["data_dir"]
+    if IS_WINDOWS and model_store:
+        return str(Path(Path(model_store).anchor) / "photo-index")
+    return str(Path.home() / "photo-index")
+
+
+def photo_index_problem(profile: dict, folder: str, media_root: str = "") -> str:
+    """'' when the private photo index may go there: outside every agent folder and outside the repository."""
+    from . import paths
+
+    if not folder.strip():
+        return "Choose a folder for the private photo index."
+    roots = [*paths.allowed_roots(profile), *([media_root] if media_root else []), (profile.get("media") or {}).get("hf_home") or ""]
+    if paths.inside(folder, [r for r in roots if r]):
+        return "The photo index must be outside the media folder and every folder agent sessions may use."
+    if paths.inside(folder, [str(REPO)]):
+        return "The photo index must be outside the Agent Stack folder."
+    return ""
 
 
 def default_media_root(profile: dict, model_store: str) -> str:
@@ -516,6 +546,23 @@ def step_media(plan: Plan, profile: dict, report) -> str:
     return "; ".join(notes)
 
 
+def step_photos(plan: Plan, profile: dict, report) -> str:
+    if not plan.setup_photos:
+        raise Skip("not chosen")
+    if not (profile.get("media") or {}).get("root"):
+        raise Skip("no media folder in the machine profile (media.root); photo search installs below it")
+    folder = plan.photo_index or (profile.get("photo_search") or {}).get("data_dir") or ""
+    problem = photo_index_problem(profile, folder)
+    if problem:
+        raise RuntimeError(problem)
+    if (profile.get("photo_search") or {}).get("data_dir") != folder or not photos.enabled(profile):
+        photos.save_settings(profile, folder)
+        profile = prof.resolve_profile(profile["name"])
+    notes = [photos.install(profile, report), photos.provision_pipe(profile)]
+    notes.append("choose the folders to index in the tray's Photos tab")
+    return "; ".join(notes)
+
+
 def _version(text: str) -> tuple[int, int, int] | None:
     m = re.search(r"(\d+)\.(\d+)\.(\d+)", text or "")
     return tuple(int(x) for x in m.groups()) if m else None
@@ -655,6 +702,7 @@ STEPS = (
     ("pull", "Download models", step_pull),
     ("huggingface", "Set up the Hugging Face cache", step_huggingface),
     ("media", "Install ComfyUI and the image model", step_media),
+    ("photos", "Set up photo search", step_photos),
     ("openclaw", "Install OpenClaw", step_openclaw),
     ("start", "Start the stack", step_start),
 )

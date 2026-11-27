@@ -7,6 +7,21 @@ elsewhere link there. Architecture decision records (ADR format) live in [../dec
 "Pending" marks a decision made in an open pull request that is not on `main` yet. When the pull request merges, the
 entry stays and gets a "Done <date>" note.
 
+## 2026-11-07
+
+- **Pending: private photo search, for Open WebUI only.** The owner wants to find photos on local drives by words and
+  by photo (a cropped copy, and the same object in another scene); videos later. Decisions P1-P6, settled with the
+  owner: the owner picks the folders in the tray, and the list stays in the index folder because folder names are
+  personal and the repository is public; the private index lives at `D:\photo-index`, outside every agent folder
+  (the program and models stay in `D:\media` and `D:\huggingface`); bulk indexing takes the GPU only after 10 idle
+  minutes of chat and steps aside when chat returns; **only Open WebUI may search, no Claude client at all** (no MCP
+  tool, no CLI search, no key in `.env`); the Open WebUI surface is a Pipe shown as its own model; chats keep only
+  expiring links, and the details live on a page the service serves. Models: SigLIP 2 so400m (text and photo) and
+  DINOv2 with registers (tiles), both Apache-2.0; OpenCV SIFT and RANSAC prove crops. Rejected: an MCP tool on the
+  orchestrator (cloud Claude Code would see results), a text tool for chat models (photo queries would pass through
+  the gateway), DINOv3 (custom licence), the index under `D:\media` (agent sessions may read there), folder paths in
+  `machines/<HOST>.yaml`. Plan: [plans/2026-11-07-photo-search.md](plans/2026-11-07-photo-search.md).
+
 ## 2026-11-01
 
 - **Pending: the installer checks drive speed, sets up the Hugging Face cache and installs OpenClaw.** Asked by the

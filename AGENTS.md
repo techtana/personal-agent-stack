@@ -38,6 +38,10 @@ is in `memory/state.md`; durable lessons in `memory/lessons.md`; the design in `
    models are explicit aliases behind the privacy gate (`docs/plans/SHARED-COMPONENTS.md` section 2). Do not build
    privacy skills, hooks or MCP add-ons for clients outside the privacy boundary (Claude Code profile A, Claude
    Desktop): they can only advise and would imply enforcement that does not exist.
+10. Photo search is for the owner in Open WebUI only (decision P4). Never read `photo_search.data_dir` (the private
+   index: thumbnails, keys, folder list), the owner's photo folders or Open WebUI's chats; never call the photo
+   service's search; never start an index over the owner's folders. Test with `stack.py photos selftest`, which
+   uses generated pictures only. `config/openwebui/functions/*.py` are hand-written, not generated.
 
 ## Everyday commands
 
@@ -49,5 +53,6 @@ uv run scripts/stack.py smoke                     # gateway + MCP end-to-end che
 uv run scripts/stack.py bench                     # tok/s and GPU/CPU split of the primary local model
 uv run scripts/stack.py why-routed --last 20      # routing decisions from traces
 uv run scripts/stack.py retro --days 7            # retrospective report (then /retro in Claude Code)
+uv run scripts/stack.py photos status|selftest     # photo search: counts only; self-test on generated pictures
 scripts/claude-local.ps1 | .sh                    # Claude Code on the local gateway (profile B)
 ```

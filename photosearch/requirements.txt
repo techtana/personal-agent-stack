@@ -1,0 +1,13 @@
+# The photo-search environment (<media.root>/photo-search/.venv). torch comes from media.torch_index first.
+# stack.py photos install pins every package that ComfyUI's environment already runs to the same version (those passed
+# Smart App Control on this machine), so only opencv-python-headless and pillow-heif are new compiled code.
+transformers>=4.49
+tokenizers
+safetensors
+huggingface_hub
+sentencepiece
+pillow>=10
+pillow-heif>=0.18
+opencv-python-headless>=4.10
+numpy>=1.26
+psutil>=5.9

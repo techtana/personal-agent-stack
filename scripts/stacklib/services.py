@@ -13,8 +13,9 @@ from pathlib import Path
 
 from . import IS_WINDOWS, LITELLM_DIR, REPO, TRACES_DIR, env_value, info, load_dotenv, warn, which
 
-# Media services (ComfyUI, Kokoro) start before Open WebUI, which points its image and speech settings at them.
-SERVICE_ORDER = ["phoenix", "litellm", "orchestrator", "comfyui", "kokoro", "open_webui"]
+# Media services (ComfyUI, Kokoro) start before Open WebUI, which points its image and speech settings at them; so does
+# photo search, whose Pipe runs inside Open WebUI.
+SERVICE_ORDER = ["phoenix", "litellm", "orchestrator", "comfyui", "kokoro", "photo_search", "open_webui"]
 
 # Services that are uv tools: (uv tool environment, console script). They start through the environment's own
 # Python, not the per-script launcher uv writes to ~/.local/bin. Smart App Control judges each executable by
@@ -136,6 +137,7 @@ def health_url(profile: dict, svc: str) -> str:
         "ollama": f"http://127.0.0.1:{p['ollama']}/api/version",
         "comfyui": f"http://127.0.0.1:{p['comfyui']}/system_stats",
         "kokoro": f"http://127.0.0.1:{p['kokoro']}/v1/models",
+        "photo_search": f"http://127.0.0.1:{p['photo_search']}/healthz",
     }[svc]
 
 
@@ -197,6 +199,12 @@ def commands(profile: dict) -> dict[str, dict]:
             spec = media.service_command(profile, svc, base_env)
             if spec:
                 out[svc] = spec
+    if profile["services"].get("photo_search") == "native":
+        from . import photos
+
+        spec = photos.service_command(profile)  # its own minimal environment: no .env secrets
+        if spec:
+            out["photo_search"] = spec
     if profile["services"].get("open_webui") == "native":
         out["open_webui"] = {
             "cmd": [*tool_command("open_webui"), "serve", "--host", "127.0.0.1", "--port", str(p["open_webui"])],
@@ -236,6 +244,7 @@ EXPECTED_IMAGES = {
     "open_webui": ("open-webui",),
     "comfyui": ("python",),
     "kokoro": ("python", "uv"),
+    "photo_search": ("python",),
 }
 # Services run with a console that has no window (CREATE_NO_WINDOW), not with no console at all (DETACHED_PROCESS).
 # Every recorded pid is a launcher: a venv's Scripts\python.exe or uv.exe, each of which starts the real interpreter as

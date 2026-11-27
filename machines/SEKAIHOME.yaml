@@ -40,6 +40,11 @@ media:
   root: 'D:\media'
   hf_home: 'D:\huggingface'
 
+photo_search:
+  # Chosen by the owner 2026-11-07: the private index sits outside every folder agent sessions may use. The folders
+  # to index are chosen in the tray and kept in the index folder, not here.
+  data_dir: 'D:\photo-index'
+
 agent_access:
   allowed_roots: ['D:\media', 'D:\huggingface']
 

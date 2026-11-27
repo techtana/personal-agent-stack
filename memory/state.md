@@ -1,6 +1,6 @@
 # Stack state (mutable; machine facts, measurements, open items)
 
-Updated: 2026-11-03 (tray Hugging Face / OpenClaw rows, OpenClaw gateway setup; open item 17). Before that, 2026-10-26 evening (B-S0 spike and B2b supervisor; Phoenix blocked by Smart App Control). Before that, 2026-10-25
+Updated: 2026-11-07 (private photo search for Open WebUI built and self-tested; open item 22). Before that, 2026-11-03 (tray Hugging Face / OpenClaw rows, OpenClaw gateway setup; open item 17). Before that, 2026-10-26 evening (B-S0 spike and B2b supervisor; Phoenix blocked by Smart App Control). Before that, 2026-10-25
 late evening (uv tools start through their own Python; pid files carry start times). Earlier the
 same day: default primary switched to qwen3.5:9b, and the MoE primary was benchmarked. First written 2026-10-24, when
 the on-prem session executed docs/HANDOFF-2026-10-24.md.
@@ -223,6 +223,23 @@ once across a session restart.
    ~230-token replies, likely title/tag tasks) waited behind chat replies (NUM_PARALLEL=1), so overall was 33 tok/s.
    Traces now record `stream`, to show whether the untimed requests are the streamed ones (gateway restart needed).
    Verified: unit tests, a render of the Usage tab from the worktree with stubbed services and real traces.
+22. Photo search (2026-11-07, branch claude/personal-agent-photo-search-adac30; plan
+   docs/design/plans/2026-11-07-photo-search.md): `photosearch/` service (SigLIP 2 so400m for text and whole photos,
+   DINOv2-with-registers base for 53 tiles per 4:3 photo, OpenCV SIFT + RANSAC for exact crops), the Open WebUI Pipe
+   `config/openwebui/functions/photo_search.py`, `stack.py photos ...`, the tray's Photos tab, settings, installer step.
+   Only Open WebUI may search (key + the caller must own Open WebUI's listening port); no Claude access by design.
+   Installed 2026-11-07 (owner approved): `D:\media\photo-search\.venv` from python.org 3.14.7 with ComfyUI's pins
+   (torch 2.14.1+cu130, transformers 5.22.1) plus opencv-python-headless 5.0.0 and pillow-heif 1.8.1; Smart App Control
+   accepted every module. Models in D:\huggingface: siglip2-so400m-patch14-384 @e8e48729 (4.58 GB), dinov2-with-registers-base
+   @a1d738cc (0.35 GB), both apache-2.0 per the HF API. `photos selftest` 9/9 on cuda (generated pictures only).
+   Bench on 48 generated 12 MP JPEGs (2.96 MB avg), chat model not loaded: 4.0 photos/s on the GPU after the tiles
+   were cut on the GPU (2.3/s before), peak 1.64 GB VRAM (budget 2.5 GB); estimate 1.2 h for 17k photos, 3.5 h for 50k.
+   CPU: 12.9 s per photo. Text query 0.3 s warm (2.2 s first, text tower loads on the CPU); photo query ~1 s warm
+   (~4 s first). Not done: services.photo_search is still off; D:\photo-index not created (the service creates it on
+   first start); no folders chosen; the Pipe not provisioned into Open WebUI; `smoke --photos` not run; no real photo
+   searched; thresholds tuned only on generated pictures; crops under ~25% of a flat generated picture do not verify
+   as exact (they rank first under Same object); the Pipe's image path in Open WebUI 0.12.3 not checked in a browser.
+   Open WebUI's data (chats, uploaded query photos, the Pipe's valves) still sits in .run/open-webui in the repo.
 15. Installer (2026-11-01, branch claude/interactive-installer-paths-77aabe): `install.cmd` / `stack.py install` asks for the models
    and Python tools folders, then runs setup in a detached worker (state in `.run/install/state.json`). That day drive D:
    (USB SSD) was not connected, so OLLAMA_MODELS=D:\ollama\models broke every pull. Verified with unit tests, a render
