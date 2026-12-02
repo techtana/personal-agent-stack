@@ -145,6 +145,19 @@ class ServiceCommand(unittest.TestCase):
         self.assertIn(r"D:\huggingface", settings_json["exclude_paths"])
         self.assertNotIn("roots", settings_json)  # the owner's folders never travel through the profile
 
+    def test_without_media_hf_home_the_saved_hf_home_reaches_the_service(self):
+        # 2026-12-01: the installed app's profile had no media.hf_home, so the trimmed environment dropped HF_HOME and
+        # the service looked for its models in the default cache.
+        from stacklib import clients
+
+        p = make_profile(self.tmp)
+        p["media"]["hf_home"] = ""
+        with mock.patch.object(photos, "installed", return_value=True), \
+                mock.patch.object(clients, "user_env", return_value=r"D:\huggingface"):
+            spec = photos.service_command(p)
+        self.assertEqual(spec["env"]["HF_HOME"], r"D:\huggingface")
+        self.assertEqual(json.loads(spec["env"]["PHOTO_SEARCH_SETTINGS"])["hf_home"], r"D:\huggingface")
+
     def test_registered_with_the_services(self):
         self.assertIn("photo_search", services.SERVICE_ORDER)
         self.assertLess(services.SERVICE_ORDER.index("photo_search"), services.SERVICE_ORDER.index("open_webui"))
