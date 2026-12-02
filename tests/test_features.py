@@ -182,7 +182,10 @@ class Assess(TempStore):
         self.assertEqual(out["GPU"], "ok", out["_texts"])      # 5.7 + 0.4 + 1.2 + 1.1 = 8.4 of 10.9 GB
         self.assertEqual(out["An"], "warn")                     # an image next to them spills to system RAM
         self.assertIn("Click Media", out["_texts"])
-        self.assertEqual(out["System"], "ok")
+        # Photo search's models after searches (3 GB) on top of an image job's 8 GB pass half of the 32 GB: a warning.
+        self.assertEqual(out["System"], "warn")
+        rest = self.levels([f.id for f in features.FEATURES if f.id != "photos"], hw())
+        self.assertEqual(rest["System"], "ok", rest["_texts"])
         self.assertEqual(out["CPU"], "ok")
 
     def test_images_alone_fit_next_to_the_chat_model_on_a_24_gb_card(self):

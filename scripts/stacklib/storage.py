@@ -125,6 +125,7 @@ def _image_models(profile: dict, out: list[Entry]) -> None:
 
 
 def _hf_models(profile: dict, out: list[Entry], status: dict) -> None:
+    from . import photos
     from .dictation.models import REPOS, SPEECH
     from .dictation.speak import KOKORO_REPO, TH_REPO, ZH_REPO
 
@@ -138,6 +139,7 @@ def _hf_models(profile: dict, out: list[Entry], status: dict) -> None:
     if not hub.is_dir():
         return
     whisper = {repo: name for name, repo in REPOS.items() if name != "turbo"}   # "turbo" is large-v3-turbo again
+    photo_models = {repo for repo, _rev in photos.models(profile)}
     whisper.update({m.repo: name for name, m in SPEECH.items() if m.repo})      # Parakeet's and Canary-Qwen's too
     users = {fid: uninstall.whisper_used(profile, fid) for fid in ("voice_typing", "recordings")
              if uninstall._installed(status, fid)}
@@ -151,6 +153,8 @@ def _hf_models(profile: dict, out: list[Entry], status: dict) -> None:
             name, note, level = "Kokoro-82M v1.1-zh", "read aloud's Mandarin voices (Remove on the Features card)", "ok"
         elif repo == TH_REPO:
             name, note, level = "Kokoro Thai", "read aloud's Thai voices (Remove on the Features card)", "ok"
+        elif repo in photo_models:
+            name, note, level = repo.split("/")[-1], "photo search's model", "ok"
         elif repo in whisper:
             model = whisper[repo]
             name = SPEECH[model].label if model in SPEECH else f"Whisper {model}"
@@ -195,6 +199,10 @@ def _programs(profile: dict, out: list[Entry]) -> None:
                 size -= uninstall.dir_bytes(models_dir)
             _add(out, "Programs", "Image generation (ComfyUI)", comfy, "with its Python environment", size=max(size, 0))
     _add(out, "Programs", "Voice typing (speech to text)", dictation.env_dir(profile) / ".venv", "read aloud's packages too")
+    from . import photos
+
+    if photos.program_dir(profile):
+        _add(out, "Programs", "Photo search", photos.program_dir(profile) / ".venv")
     if m.get("whisper_dir"):
         _add(out, "Programs", "Recordings server", whisper.whisper_dir(profile),
              "no longer offered: Remove it on the Features card", "off")
@@ -219,6 +227,11 @@ def _data(profile: dict, out: list[Entry]) -> None:
         _add(out, "Data", "Inputs and recordings", m["input_dir"])
     if m.get("uv_cache"):
         _add(out, "Data", "Download cache (media tools)", m["uv_cache"], "can be deleted; installs download again", "off")
+    from . import photos
+
+    if photos.data_dir(profile):
+        _add(out, "Data", "Private photo index (thumbnails, search data)", photos.data_dir(profile),
+             "outside the agent folders; Remove keeps it")
 
 
 def scan(profile: dict, status: dict | None = None) -> Scan:

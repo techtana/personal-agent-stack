@@ -69,6 +69,12 @@ SETTINGS = [
     Setting("services", "comfyui", "Image generation (ComfyUI)", "bool",
             "Run ComfyUI at http://127.0.0.1:8188 for the chat's image button. Needs media.root and `stack.py setup`.",
             "comfyui", on_off=("native", "off")),
+    Setting("services", "photo_search", "Photo search", "bool",
+            "Private search of your photos, used only by Open WebUI's Photo search model. Needs `stack.py photos install`; "
+            "choose the folders in the Photos tab.", "photo_search", on_off=("native", "off")),
+    Setting("photo_search", "gpu", "Photo indexing on the GPU", "choice",
+            "auto: big backlogs use the GPU after chat has been idle for 10 minutes and step aside when you chat. "
+            "never: the CPU only (the first index then takes many hours).", "photo_search", ["auto", "never"]),
     Setting("services", "dictation", "Voice typing", "bool",
             "A mic button and a hotkey that type what you say into any app, with Whisper on this machine. Needs "
             "`stack.py dictate install` once.", "dictation", on_off=("native", "off")),
@@ -224,6 +230,7 @@ EFFECT_TEXT = {
     "open_webui": "start or stop Open WebUI",
     "comfyui": "start or stop ComfyUI and turn Open WebUI's image button on or off",
     "ollama": "update Ollama's environment and restart Ollama (interrupts running requests)",
+    "photo_search": "start, stop or restart photo search",
     "dictation": "restart voice typing",
     "refine": "nothing to restart (voice typing reads it at the next refine)",
     "read_aloud": "nothing to restart (voice typing reads it at the next reading)",
@@ -283,6 +290,7 @@ def current_values(profile: dict) -> dict[str, object]:
         "observability": profile["observability"],
         "services": profile["services"],
         "ollama_env": profile["ollama_env"],
+        "photo_search": profile.get("photo_search") or {},
         "dictation": profile.get("dictation") or {},
         "refine": profile.get("refine") or {},
         "read_aloud": profile.get("read_aloud") or {},
@@ -480,6 +488,13 @@ def apply(old_profile: dict, edits: dict[str, object], log=print) -> dict:
             log("Restarting Open WebUI so the image button follows ComfyUI...")
             services.stop(profile, ["open_webui"])
             services.start(profile, ["open_webui"])
+    if "photo_search" in effects:
+        services.stop(old_profile, ["photo_search"])
+        if profile["services"].get("photo_search") == "native":
+            problems = services.start(profile, ["photo_search"])
+            log(f"Photo search not started: {problems['photo_search']}" if "photo_search" in problems else "Photo search restarted")
+        else:
+            log("Photo search stopped")
     dictation_ids = {setting_id(s) for s in todo if s.effect == "dictation"}
     if dictation_ids and dictation_ids <= LIVE_DICTATION_IDS:
         # Voice typing that is off reads them when it is turned on; a running app takes them without a restart.

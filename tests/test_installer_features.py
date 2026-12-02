@@ -80,7 +80,8 @@ class SaveFeatures(Temp):
         patcher = mock.patch.object(install.prof, "machine_file", return_value=self.file)
         patcher.start()
         self.addCleanup(patcher.stop)
-        self.profile = {"name": "TESTBOX", "services": {"open_webui": "native", "comfyui": "off", "dictation": "off"},
+        self.profile = {"name": "TESTBOX", "services": {"open_webui": "native", "comfyui": "off", "dictation": "off",
+                                                        "photo_search": "off"},
                         "observability": {"phoenix": True}, "media": {"hf_home": "E:\\hf"}}
 
     def saved(self) -> dict:

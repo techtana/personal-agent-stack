@@ -31,7 +31,7 @@ import traceback
 import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 LOG_FILE = Path(__file__).resolve().parents[1] / ".run" / "logs" / "tray.log"
 # `stack.py tray` watches the log for these lines (stacklib/startup.py), so keep the two in step.
@@ -89,7 +89,7 @@ import psutil  # noqa: E402
 import pystray  # noqa: E402
 from PIL import ImageTk  # noqa: E402
 
-from stacklib import IS_WINDOWS, clients, media, ollama, process_metrics, procname, profile as prof, services  # noqa: E402
+from stacklib import IS_WINDOWS, clients, media, ollama, photos, process_metrics, procname, profile as prof, services  # noqa: E402
 from stacklib.icon import COLORS, make_icon  # noqa: E402
 from stacklib import settings as cfg  # noqa: E402
 from stacklib import comfy_usage, features, gpu_models, install, modules, startup, storage, uninstall  # noqa: E402
@@ -103,6 +103,8 @@ WEB_FILTER_SECONDS = 600  # between blocked-sites rounds: lists due for download
 START_TIMEOUT = 180  # seconds a started service gets to answer its health check
 RESOURCE_SECONDS = 5  # pause between process samples while the Resources tab is on screen
 RESOURCES_TAB = 3
+PHOTOS_TAB = 4
+PHOTO_SECONDS = 5  # between photo-search status checks while the Photos tab is on screen
 # Each row is named for what the module does, not for the program or model behind it; ROLES names the program.
 LABELS = {
     "ollama": "Local models",
@@ -113,6 +115,7 @@ LABELS = {
     "comfyui": "Image generation",
     "kokoro": "Read aloud",
     "dictation": "Voice typing",
+    "photo_search": "Photo search",
 }
 ROLES = {
     "ollama": "Ollama: runs the chat, embedding and autocomplete models",
@@ -123,9 +126,11 @@ ROLES = {
     "comfyui": "ComfyUI: pictures for the chat's image button",
     "kokoro": "Kokoro: text to speech",
     "dictation": "Whisper: speech to text in any app",
+    "photo_search": "photosearch: finds your photos for Open WebUI's Photo search model",
 }
 # The Services card's order: what everything else needs first, then the apps on top of it.
-ROW_ORDER = ["ollama", "litellm", "orchestrator", "open_webui", "phoenix", "comfyui", "dictation", "kokoro"]
+ROW_ORDER = ["ollama", "litellm", "orchestrator", "open_webui", "phoenix", "comfyui", "photo_search", "dictation",
+             "kokoro"]
 OLLAMA_SLOTS = 4   # rows for Ollama's runners, one per loaded model (OLLAMA_MAX_LOADED_MODELS is 1 or 2 here)
 # Feature states where setup can put back what is missing (a model, the files, Claude Desktop's entry): Repair.
 REPAIR_STATES = {"Models missing", "Model missing", "Files missing", "Not in Claude Desktop"}
@@ -146,6 +151,8 @@ SETTING_GROUPS = [
     ("Voice typing", "dictation", "The mic button and the hotkey that type what you say into any app."),
     ("Refine selected text", "refine", "The pencil button and the hotkeys that rewrite the text you selected."),
     ("Read aloud", "read_aloud", "The speaker button and the hotkey that read the text you selected aloud."),
+    ("Photo search", "photo_search", "How Open WebUI's Photo search model indexes your photos. The folders to index are "
+     "on the Photos tab."),
     ("Claude", "claude_access", "Whether Claude Code may use the gateway and the agent tools with its own keys "
      "(also on the Overview)."),
     ("Blocked sites", "web_filter", "Sites Open WebUI's web search and page fetches never use: request catchers, data "
@@ -933,7 +940,8 @@ class TrayApp:
 
         self.tabs = ttk.Notebook(w)
         self.tabs.pack(fill="both", expand=True, padx=18, pady=(4, 18))
-        self.tabs.bind("<<NotebookTabChanged>>", lambda _e: (self._render_usage(), self._sample_resources()))
+        self.tabs.bind("<<NotebookTabChanged>>", lambda _e: (self._render_usage(), self._sample_resources(),
+                                                             self._poll_photos()))
         self.scroll_canvases: dict[str, tk.Canvas] = {}
         # Tk 8.6 on X11 reports the wheel as buttons 4 and 5 (on Windows those are the side buttons).
         wheel = ["<MouseWheel>", *(["<Button-4>", "<Button-5>"] if self.root.tk.call("tk", "windowingsystem") == "x11" else [])]
@@ -949,6 +957,7 @@ class TrayApp:
         self._build_usage(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
         self._build_settings(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
         self._build_resources(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
+        self._build_photos(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
 
     # ---------- Overview tab ----------
     def _build_overview(self, tab: ttk.Frame) -> None:
@@ -1860,8 +1869,7 @@ class TrayApp:
             self._ask_remove(fid)
             return
         f = features.BY_ID[fid]
-        needs_folder = any(features.BY_ID[x].needs_media for x in features.with_requirements({fid})) \
-            and not (self.profile.get("media") or {}).get("root")
+        needs_folder = bool(install.folder_missing(self.profile, fid))   # a media folder, or photo search's index
         if needs_folder or (fid == "models" and s and s.state == "Not installed"):
             self.installer_note = (f"{f.short[0].upper()}{f.short[1:]} needs a folder (or a program) the installer "
                                    "asks for: opening it.")
@@ -2524,6 +2532,220 @@ class TrayApp:
         bx0, by0, bx1, by1 = c.bbox(item)
         bg = c.create_rectangle(bx0 - 8, by0 - 5, bx1 + 8, by1 + 5, fill=t["card"], outline=t["border"], tags="tip")
         c.tag_lower(bg, item)
+
+    # ---------- Photos tab ----------
+    def _build_photos(self, tab: ttk.Frame) -> None:
+        """Photo search: its state, the index controls, and the folders to index. The folder list is personal, so it
+        is kept in the private index folder (photo_search.data_dir), never in machines/<HOST>.yaml."""
+        self.tabs.add(tab, text="Photos")
+        tab.columnconfigure(0, weight=1)
+        t = self.t
+        self.photo_job = None
+        self.photo_status = None
+        card = self._card(tab, "Photo search", row=0, column=0)
+        card.columnconfigure(0, weight=1)
+        self.photo_state = ttk.Label(card, text="Checking...", style="Card.Sub.TLabel", wraplength=780, justify="left")
+        self.photo_state.grid(row=1, column=0, sticky="w")
+        self.photo_bar = ttk.Progressbar(card, mode="determinate", maximum=100)
+        self.photo_bar.grid(row=2, column=0, sticky="we", pady=(8, 0))
+        self.photo_bar.grid_remove()
+        btns = ttk.Frame(card, style="Card.TFrame")
+        btns.grid(row=3, column=0, sticky="w", pady=(10, 0))
+        self.photo_buttons = [
+            ttk.Button(btns, text="Index now", command=lambda: self._photo_action("scan")),
+            ttk.Button(btns, text="Pause", command=self._photo_pause_toggle),
+            ttk.Button(btns, text="Retry failed", command=lambda: self._photo_action("retry")),
+        ]
+        for b in self.photo_buttons:
+            b.pack(side="left", padx=(0, 6))
+        ttk.Button(btns, text="Open Photo search", style="Accent.TButton", command=self._open_photo_search).pack(side="left", padx=(6, 6))
+        ttk.Button(btns, text="Error log", command=self._open_photo_errors).pack(side="left")
+        # The self-test needs only the installed program: it indexes generated pictures in a throwaway index, never
+        # the owner's photos, and does not need the service to run.
+        self.photo_selftest_busy = False
+        self.photo_selftest_btn = ttk.Button(btns, text="Run self-test", command=self._photo_selftest)
+        self.photo_selftest_btn.pack(side="left", padx=(6, 0))
+        self.photo_msg = ttk.Label(card, text="", style="Card.Muted.TLabel", wraplength=780, justify="left")
+        self.photo_msg.grid(row=4, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(card, text="Only Open WebUI's Photo search model can search these photos. Claude and other tools have "
+                  "no access; results in chats are thumbnails with links that expire after a day.",
+                  style="Card.Muted.TLabel", wraplength=780, justify="left").grid(row=5, column=0, sticky="w", pady=(6, 0))
+
+        box = self._card(tab, "Folders to index", row=1, column=0, pady=(12, 0))
+        box.columnconfigure(0, weight=1)
+        ttk.Label(box, text="Photo search indexes these folders and everything below them. A drive that is unplugged keeps "
+                  "its photos in the index and is skipped until it is back.", style="Card.Muted.TLabel",
+                  wraplength=780, justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        self.folder_list = tk.Listbox(box, height=6, activestyle="none", bg=t["card"], fg=t["ink"], selectbackground=t["select"],
+                                      selectforeground=t["ink"], highlightthickness=1, highlightbackground=t["border"],
+                                      highlightcolor=t["accent"], relief="flat", font=(FONT, 10), exportselection=False)
+        self.folder_list.grid(row=2, column=0, sticky="nsew")
+        side = ttk.Frame(box, style="Card.TFrame")
+        side.grid(row=2, column=1, sticky="n", padx=(8, 0))
+        ttk.Button(side, text="Add folder...", command=self._add_photo_folder).pack(fill="x")
+        ttk.Button(side, text="Remove", command=self._remove_photo_folder).pack(fill="x", pady=(6, 0))
+        ttk.Label(box, text="Skip folders: one per line, a folder name (Screenshots) or a full path", style="Card.TLabel").grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(10, 2))
+        self.exclude_text = tk.Text(box, height=3, bg=t["card"], fg=t["ink"], insertbackground=t["ink"], relief="flat",
+                                    highlightthickness=1, highlightbackground=t["border"], highlightcolor=t["accent"], font=(FONT, 10))
+        self.exclude_text.grid(row=4, column=0, sticky="we")
+        bar = ttk.Frame(box, style="Card.TFrame")
+        bar.grid(row=5, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        bar.columnconfigure(0, weight=1)
+        self.folder_msg = ttk.Label(bar, text="", style="Card.Muted.TLabel", wraplength=600, justify="left")
+        self.folder_msg.grid(row=0, column=0, sticky="w")
+        self.folder_save = ttk.Button(bar, text="Save folders", style="Accent.TButton", command=self._save_photo_folders)
+        self.folder_save.grid(row=0, column=1, sticky="e")
+        self._load_photo_folders()
+
+    def _load_photo_folders(self) -> None:
+        try:
+            roots, exclude = photos.read_folders(self.profile)
+        except Exception as e:  # noqa: BLE001 - a missing index drive must not break the window
+            roots, exclude = [], []
+            self.folder_msg.configure(text=f"Could not read the folder list: {e}")
+        self.folder_list.delete(0, "end")
+        for r in roots:
+            self.folder_list.insert("end", r)
+        self.exclude_text.delete("1.0", "end")
+        self.exclude_text.insert("1.0", "\n".join(exclude))
+        if not photos.data_dir(self.profile):
+            self.folder_save.configure(state="disabled")
+            self.folder_msg.configure(text="Set photo_search.data_dir in the machine profile first (a folder outside the agent folders).")
+
+    def _add_photo_folder(self) -> None:
+        path = filedialog.askdirectory(parent=self.window, title="Choose a folder of photos to index", mustexist=True)
+        if path:
+            path = os.path.normpath(path)
+            if path not in self.folder_list.get(0, "end"):
+                self.folder_list.insert("end", path)
+            self.folder_msg.configure(text="Not saved yet.")
+
+    def _remove_photo_folder(self) -> None:
+        for i in reversed(self.folder_list.curselection()):
+            self.folder_list.delete(i)
+        self.folder_msg.configure(text="Not saved yet.")
+
+    def _save_photo_folders(self) -> None:
+        roots = list(self.folder_list.get(0, "end"))
+        exclude = [x.strip() for x in self.exclude_text.get("1.0", "end").splitlines() if x.strip()]
+        self.folder_save.configure(state="disabled")
+        self.folder_msg.configure(text="Saving...")
+
+        def run() -> None:
+            try:
+                photos.write_folders(self.profile, roots, exclude)
+                msg = f"Saved {len(roots)} folder{'s' if len(roots) != 1 else ''}; photo search scans them now."
+            except Exception as e:  # noqa: BLE001 - shown under the list
+                msg = f"Not saved: {e}"
+            self.ui_queue.put(lambda: (self.folder_msg.configure(text=msg), self.folder_save.configure(state="normal")))
+            self.ui_queue.put(self._poll_photos)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _photos_visible(self) -> bool:
+        return self._window_built() and self.window.state() != "withdrawn" and self.tabs.index("current") == PHOTOS_TAB
+
+    def _poll_photos(self) -> None:
+        """Ask the service for its state while the Photos tab is on screen (off the Tk thread)."""
+        if getattr(self, "photo_job", None):
+            self.root.after_cancel(self.photo_job)
+            self.photo_job = None
+        if not self._photos_visible():
+            return
+
+        def fetch() -> None:
+            st = photos.status(self.profile) if photos.enabled(self.profile) and photos.installed(self.profile) else None
+            self.ui_queue.put(lambda: self._render_photos(st))
+
+        threading.Thread(target=fetch, daemon=True).start()
+        self.photo_job = self.root.after(PHOTO_SECONDS * 1000, self._poll_photos)
+
+    def _render_photos(self, st) -> None:
+        if not self._window_built():
+            return
+        self.photo_status = st
+        p = self.profile
+        if not photos.installed(p):
+            text = ("Not installed. Tick Photo search in the installer (Add features...); it downloads about 8 GB and "
+                    "asks for a folder for the private index.")
+        elif not photos.enabled(p):
+            text = "Off. Switch it on in Settings (Photo search)."
+        elif st is None:
+            text = "Not running. Start Photo search on the Overview tab."
+        else:
+            text = photos.summary(st)
+        self.photo_state.configure(text=text)
+        ix = (st or {}).get("indexing") or {}
+        if ix.get("state") == "indexing" and ix.get("total"):
+            self.photo_bar.configure(value=100 * ix.get("done", 0) / max(1, ix["total"]))
+            self.photo_bar.grid()
+        else:
+            self.photo_bar.grid_remove()
+        for b in self.photo_buttons:
+            b.configure(state="normal" if st is not None else "disabled")
+        self.photo_buttons[1].configure(text="Resume" if ix.get("paused") else "Pause")
+        self.photo_selftest_btn.configure(state="normal" if photos.installed(p) and not self.photo_selftest_busy
+                                          else "disabled")
+
+    def _photo_selftest(self) -> None:
+        """Run `photos selftest` off the Tk thread (about half a minute on the GPU, longer on the CPU) and say how it went
+        under the buttons; each check's result goes to the tray log."""
+        if self.photo_selftest_busy:
+            return
+        self.photo_selftest_busy = True
+        self.photo_selftest_btn.configure(state="disabled")
+        self.photo_msg.configure(text="Self-test running on generated pictures (the first run loads the models)...")
+
+        def run() -> None:
+            try:
+                report = photos.selftest(self.profile)
+                checks = report.get("checks") or []
+                for c in checks:
+                    print(f"[tray] photo self-test: {'PASS' if c['ok'] else 'FAIL'} {c['name']}: {c.get('detail', '')}")
+                passed = sum(1 for c in checks if c["ok"])
+                failed = [c["name"] for c in checks if not c["ok"]]
+                speed = (report.get("timings") or {}).get("photos_per_s")
+                text = (f"Self-test: {passed} of {len(checks)} checks passed"
+                        + (f" on {report.get('device')}" if report.get("device") else "")
+                        + (f", {speed} photos/s" if speed else "") + "."
+                        + (f" Failed: {'; '.join(failed)}. Details in the tray log." if failed else ""))
+            except Exception as e:  # noqa: BLE001 - shown under the buttons; the trace goes to the tray log
+                traceback.print_exc()
+                text = f"Self-test could not run: {e}"
+
+            def done() -> None:
+                self.photo_selftest_busy = False
+                self.photo_msg.configure(text=text)
+                self._render_photos(self.photo_status)
+
+            self.ui_queue.put(done)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _photo_action(self, action: str) -> None:
+        self.photo_msg.configure(text="...")
+
+        def run() -> None:
+            ok, msg = photos.control(self.profile, action)
+            text = (msg[:1].upper() + msg[1:] + ".") if ok else f"Failed: {msg}"
+            self.ui_queue.put(lambda: self.photo_msg.configure(text=text))
+            self.ui_queue.put(self._poll_photos)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _photo_pause_toggle(self) -> None:
+        paused = ((self.photo_status or {}).get("indexing") or {}).get("paused")
+        self._photo_action("resume" if paused else "pause")
+
+    def _open_photo_search(self) -> None:
+        webbrowser.open(f"http://127.0.0.1:{self.profile['ports']['open_webui']}/?models={photos.PIPE_ID}")
+
+    def _open_photo_errors(self) -> None:
+        d = photos.data_dir(self.profile)
+        if d:
+            log = d / "logs" / "index-errors.log"
+            self.open_path(log if log.exists() else d)
 
     # ---------- Settings tab ----------
     def _build_settings(self, tab: ttk.Frame) -> None:

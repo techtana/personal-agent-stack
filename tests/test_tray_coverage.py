@@ -68,9 +68,13 @@ NOT_RECORDED = {
     "scripts/stacklib/dictation/control.py": "routes /v1/audio/transcriptions to transcriptions.py; runs no model",
     "scripts/stacklib/dictation/stt.py": "the Parakeet (onnx-asr) and Canary-Qwen (transcribe.cpp) backends; engine.py "
                                          "calls them and records every transcription",
+    "photosearch/embed.py": "loads photo search's SigLIP 2 and DINOv2; indexer.py records each indexing batch and "
+                            "service.py each search",
+    "photosearch/gpu.py": "keep_alive 0 unloads Ollama's models before a bulk index; nothing runs",
+    "photosearch/__main__.py": "imports the libraries to report their versions (photosearch check)",
 }
 
-SOURCE_DIRS = ("scripts", "orchestrator", "infrastructure")
+SOURCE_DIRS = ("scripts", "orchestrator", "infrastructure", "photosearch")
 
 
 def _python_files() -> list[Path]:

@@ -172,6 +172,25 @@ entry stays and gets a "Done <date>" note.
 
 ## 2026-11-07
 
+- **Pending: private photo search, for Open WebUI only.** The owner wants to find photos on local drives by words and
+  by photo (a cropped copy, and the same object in another scene); videos later. Decisions P1-P6, settled with the
+  owner: the owner picks the folders in the tray, and the list stays in the private index folder, not in the machine
+  profile (which sits in the stack's folder, where agent sessions work); the private index lives in a folder the owner
+  chooses outside every agent folder and outside the stack's folders (the program and models stay under the media
+  folder and the Hugging Face cache); bulk indexing takes the GPU only after 10 idle minutes of chat and steps aside
+  when chat returns; **only Open WebUI may search, no Claude client at all** (no MCP tool, no CLI search, no key in
+  `.env` or Claude's settings; the service also checks that the caller owns Open WebUI's port); the Open WebUI surface
+  is a Pipe shown as its own model; chats keep only expiring links, and the details live on a page the service serves.
+  Models: SigLIP 2 so400m (words and whole photos) and DINOv2 with registers (tiles), both Apache-2.0; OpenCV SIFT and
+  RANSAC prove crops. Rejected: an MCP tool on the orchestrator (cloud Claude Code would see results), a text tool for
+  chat models (photo queries would pass through the gateway), DINOv3 (custom licence), the index under the media
+  folder (agent sessions may read there), folder paths in `machines/<HOST>.yaml`.
+  - Merged with the installer's feature catalog on 2026-11-27: Photo search is an optional feature (installer, tray
+    Features card, `stack.py features`) that needs the media folder and Open WebUI; the installer asks for the index
+    folder on its folders page; Remove deletes its environment and models and keeps the private index; its service
+    runs as PAS-PhotoSearch.exe and records each indexing batch and search for the Usage tab (counts and times only).
+    The SigLIP text tower now loads in bfloat16 on the CPU (2.9 GB of RAM after a word search instead of 4.4 GB).
+  - Plan: [plans/2026-11-07-photo-search.md](plans/2026-11-07-photo-search.md).
 - **Pending: the installer asks which features to install, shows what each takes on this PC, and the tray shows what
   is installed.** Asked by the owner: choose the features, with the required ones fixed; see each one's CPU and GPU
   load while choosing; see in the tray what is installed and linked to the stack; run the installer again for more.

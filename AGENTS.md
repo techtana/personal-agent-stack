@@ -56,6 +56,10 @@ is in `memory/state.md`; durable lessons in `memory/lessons.md`; the design in `
    `stacklib.usage_log.record(<source>, ...)` (source in SOURCES); say in SERVICE_MODELS how a new service's model
    use is counted, and put use that cannot be counted yet in UNCOUNTED. `tests/test_tray_coverage.py` checks this. Every process the stack starts runs as `PAS-<Name>.exe`
    (`stacklib/procname.py` NAMES; start Python through `procname.named`); `tests/test_procname.py` checks services.
+12. Photo search is for the owner in Open WebUI only (decision P4). Never read `photo_search.data_dir` (the private
+   index: thumbnails, keys, folder list), the owner's photo folders or Open WebUI's chats; never call the photo
+   service's search; never start an index over the owner's folders. Test with `stack.py photos selftest`, which
+   uses generated pictures only. `config/openwebui/functions/*.py` are hand-written, not generated.
 
 ## Everyday commands
 
@@ -71,5 +75,6 @@ uv run scripts/stack.py usage --days 7            # every model the stack ran (t
 uv run scripts/stack.py retro --days 7            # retrospective report (then /retro in Claude Code)
 uv run scripts/stack.py dictate install|start|transcribe f.wav  # voice typing in any app (Whisper, Parakeet or Canary-Qwen, Ctrl+Alt+D); refine selected text (Ctrl+Alt+R; style menu Ctrl+Alt+Shift+R)
 uv run scripts/stack.py read-aloud install|voices|speak "text"  # optional: read selected text aloud (Kokoro on the CPU or Windows voices, Ctrl+Alt+S)
+uv run scripts/stack.py photos status|selftest     # photo search: counts only; self-test on generated pictures
 scripts/claude-local.ps1 | .sh                    # Claude Code on the local gateway (profile B)
 ```

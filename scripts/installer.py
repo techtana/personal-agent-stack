@@ -253,7 +253,8 @@ class Installer:
         self.start = tk.BooleanVar(value=True)
         self.disks = tk.BooleanVar(value=True)
         self.hf = tk.BooleanVar(value=True)
-        for v in (self.store, self.tools, self.media_root):
+        self.photo_index = tk.StringVar(value=d.get("photo_index") or "")
+        for v in (self.store, self.tools, self.media_root, self.photo_index):
             v.trace_add("write", lambda *_: self.validate())
         self._check_checkout()
 
@@ -859,6 +860,14 @@ class Installer:
                                           "ComfyUI with the image model goes here. Agent sessions and media tools may "
                                           "use only this folder.", self.media_root,
                                           "Installed already: setup checks and updates it." if installed else "")
+        self.photos_msg = None
+        if "photos" in chosen:
+            installed = d["features"]["photos"].installed
+            self.photos_msg = self._folder(f, "Private photo index (photo search)",
+                                           "Thumbnails and search data for every photo you index. It stays outside the "
+                                           "media folder and every folder agent sessions may use; you choose the photo "
+                                           "folders afterwards, on the tray's Photos tab.", self.photo_index,
+                                           "Installed already: setup checks and updates photo search." if installed else "")
 
         opts = self._card(f, "Options")
         ttk.Checkbutton(opts, variable=self.pull, command=self.validate,
@@ -970,6 +979,14 @@ class Installer:
             # A mark as well as the colour, so the result does not rest on colour alone.
             label.configure(text=f"{'✓' if chk.ok else '✗'}  {chk.message}", foreground=self.t["good" if chk.ok else "bad"])
             ok &= chk.ok
+        if self._alive(getattr(self, "photos_msg", None)):
+            problem = install.photo_index_problem(self.profile, self.photo_index.get().strip(),
+                                                  self.media_root.get().strip())
+            chk = install.check_dir(self.photo_index.get(), install.PHOTO_INDEX_GB)
+            good = not problem and chk.ok
+            self.photos_msg.configure(text=f"{'✓' if good else '✗'}  {problem or chk.message}",
+                                      foreground=self.t["good" if good else "bad"])
+            ok &= good
         self.install_btn.state(["!disabled"] if ok else ["disabled"])
         if self._alive(getattr(self, "plan_label", None)):
             self.plan_label.configure(text=self.plan_text() if ok else "Fix the folder marked ✗ above to continue.")
@@ -997,12 +1014,13 @@ class Installer:
         store = str(Path(self.store.get().strip()).expanduser())
         tools = str(Path(self.tools.get().strip()).expanduser())
         media_root = str(Path(self.media_root.get().strip()).expanduser()) if install.needs_media(chosen) else ""
+        photo_index = str(Path(self.photo_index.get().strip()).expanduser()) if "photos" in chosen else ""
         try:
             for path in (store, tools):
                 Path(path).mkdir(parents=True, exist_ok=True)
             install.save_paths(self.profile, store)
             install.save_features(self.profile, chosen, media_root, self.d["features"], self.options(), remove=gone,
-                                  packs=self.packs())
+                                  packs=self.packs(), photo_index=photo_index)
             plan = install.Plan(
                 model_store=store,
                 tool_dir="" if self.d["tool_dir"] and Path(tools) == Path(self.d["tool_dir"]) else tools,

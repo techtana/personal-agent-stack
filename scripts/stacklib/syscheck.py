@@ -711,6 +711,15 @@ def feature_verdicts(r: Report, profile: dict, hw: features.Hardware, chat_gb: f
                            f"Z-Image-Turbo needs about {need:.1f} GB while it works; with the chat model loaded "
                            f"{free_room:.1f} GB are left, so click Media on the tray's GPU card before a batch."
                            if free_room < need else f"Z-Image-Turbo needs about {need:.1f} GB while it works: it fits."))
+    if not g.nvidia:
+        out.append(Verdict("photos", "", "ok", "Works on the processor only: about 13 s per photo, so a first index of "
+                                               "thousands of photos takes days."))
+    elif g.cuda_known and g.cuda_version < CUDA_FOR_TORCH:
+        out.append(Verdict("photos", "", "ok", f"Indexes on the processor (slowly) until the NVIDIA driver runs CUDA 13; "
+                                               f"it runs CUDA {g.cuda or 'older than 13'}."))
+    else:
+        out.append(Verdict("photos", "", "ok", "Indexes about 4 photos a second on the GPU (1.7 GB), only while chat is "
+                                               "idle; choose it if you want to search your own photos."))
     mics = sysinfo.microphones
     label = SPEECH[speech].label if speech in SPEECH else "Whisper"
     if mics == 0:

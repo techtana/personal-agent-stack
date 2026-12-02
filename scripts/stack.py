@@ -37,6 +37,9 @@ Commands
                 check | transcribe FILE.wav (the live pipeline on a recording, with the cleanup)
   read-aloud    read selected text aloud (optional, in the voice typing app): install | off | voices |
                 speak "TEXT" [--voice V --speed S --out F.wav] | read | stop
+  photos        private photo search for Open WebUI: install [--index FOLDER] | provision | status | index [--rebuild] |
+                pause | resume | retry | selftest. No search command: only Open WebUI's Photo search model can search,
+                and the folders to index are chosen in the tray (they are personal paths)
 """
 from __future__ import annotations
 
@@ -311,6 +314,17 @@ def install_in_terminal():
             media_root = ask_dir("Media folder (ComfyUI, Whisper and their models; agent sessions and media tools may "
                                  "use only this folder)", d["media_root"],
                                  lambda ans: install.media_need_gb(chosen, est, status, install.media_moved(p, ans)))
+        photo_index = ""
+        if "photos" in install.chosen_with_required(chosen):
+            while True:
+                ans = input(f"Private photo index folder (thumbnails and search data; outside the media folder and every "
+                            f"agent folder) [{d['photo_index']}]: ").strip().strip('"') or d["photo_index"]
+                problem = install.photo_index_problem(p, ans, media_root)
+                chk = install.check_dir(ans, install.PHOTO_INDEX_GB)
+                info(f"  {problem or chk.message}")
+                if not problem and chk.ok:
+                    photo_index = ans
+                    break
         plan = install.Plan(model_store=store, tool_dir=tool_dir, move_models_from=move,
                             install_ollama=d["ollama_missing"] and ask_yes("Ollama is not installed. Install it with winget?"),
                             pull=pull,
@@ -321,7 +335,7 @@ def install_in_terminal():
                             start_stack=ask_yes("Start the stack when setup finishes?"),
                             **install.feature_plan(chosen, d["features"]))
         install.save_paths(p, store)
-        install.save_features(p, chosen, media_root, d["features"])
+        install.save_features(p, chosen, media_root, d["features"], photo_index=photo_index)
         install.spawn_worker(plan)
         info(f"setup runs in the background (log: {install.LOG_FILE.relative_to(REPO)}). Ctrl+C stops watching, not setup.")
     seen: dict[str, str] = {}
@@ -492,9 +506,11 @@ def cmd_bench(a):
 
 def cmd_smoke(a):
     p = prof.resolve_profile()
-    res = smoke.run_media(p) if a.media_only else smoke.run(p, dept=a.dept, skip_mcp=a.skip_mcp)
+    res = smoke.run_media(p) if a.media_only else smoke.run_photos(p) if a.photos_only else smoke.run(p, dept=a.dept, skip_mcp=a.skip_mcp)
     if a.media and not a.media_only:
         res += smoke.run_media(p)
+    if a.photos and not a.photos_only:
+        res += smoke.run_photos(p)
     failed = [r for r in res if not r["ok"]]
     info(f"smoke: {len(res) - len(failed)}/{len(res)} passed")
     raise SystemExit(1 if failed else 0)
@@ -662,6 +678,60 @@ def cmd_media(a):
             else "; its microphone uses voice typing's Whisper from the next recording" if keys else ""))
     if a.action == "gpu":
         info(media.gpu_mode(p, a.mode))
+
+
+def cmd_photos(a):
+    """Photo search (stacklib/photos.py). There is no search action: only Open WebUI's Photo search model searches."""
+    from stacklib import deploy, paths, photos
+
+    app = None if a.here or deploy.is_app() else deploy.installed_app()
+    if app:   # the installed app runs the service and keeps the profile, the keys and the index's settings
+        if not (app / "photosearch").is_dir():
+            die(f"the installed app in {app} has no photo search yet: run install.cmd from this checkout to update it "
+                "(or pass --here to act on this checkout's own stack)")
+        info(f"photos: using the installed app in {app} (--here acts on this checkout's own stack)")
+        flags = [*(["--index", a.index] if a.index else []), *(["--rebuild"] if a.rebuild else []),
+                 *(["--device", a.device] if a.device else [])]
+        raise SystemExit(deploy.run_in_app(app, ["photos", a.action, *flags]))
+    p = prof.resolve_profile()
+    if a.action == "install":
+        m = p.get("media") or {}
+        if not m.get("root"):
+            die("photo search installs below the media folder (media.root): choose one in the installer first")
+        folder = a.index or str(photos.data_dir(p) or "")
+        problem = paths.private_index_problem(p, folder, (m.get("root") or "", m.get("hf_home") or ""))
+        if problem:
+            die(f"{problem} Pass --index FOLDER (for example D:\\photo-index), or tick Photo search in the installer.")
+        if folder != str(photos.data_dir(p) or "") or not photos.enabled(p):
+            path = photos.save_settings(p, folder)
+            info(f"photo search switched on in {path.name}, with its private index in {folder}")
+            p = prof.resolve_profile(p["name"])
+        errors, _ = paths.check(p)
+        if errors:
+            die("path guard: " + "; ".join(errors))
+        info(photos.install(p, lambda d=None, f=None: info(d) if d else None))
+        info(photos.provision_pipe(p))
+        info("next: start Photo search in the tray (or `stack.py up photo_search`), then choose the folders to index on "
+             "its Photos tab")
+        return
+    if a.action == "provision":
+        info(photos.provision_pipe(p))
+        return
+    if a.action == "selftest":
+        report = photos.selftest(p, a.device)
+        for c in report.get("checks", []):
+            info(f"{'PASS' if c['ok'] else 'FAIL'}  {c['name']}  {c.get('detail', '')}")
+        if report.get("timings"):
+            info(f"timings: {json.dumps(report['timings'])} on {report.get('device')}")
+        raise SystemExit(0 if report.get("ok") else 1)
+    if a.action == "status":
+        info(photos.info_line(p))
+        info(photos.summary(photos.status(p)))
+        return
+    action = "rebuild" if a.action == "index" and a.rebuild else {"index": "scan"}.get(a.action, a.action)
+    ok, msg = photos.control(p, action)
+    (info if ok else warn)(msg)
+    raise SystemExit(0 if ok else 1)
 
 
 def cmd_dictate(a):
@@ -869,7 +939,9 @@ def main(argv=None):
     s = sub.add_parser("bench"); s.add_argument("--model", action="append"); s.add_argument("--num-ctx", type=int); s.add_argument("--tokens", type=int, default=256); s.add_argument("--runs", type=int, default=1); s.add_argument("--use-mmap", choices=["profile", "true", "false"], default="profile"); s.set_defaults(f=cmd_bench)
     s = sub.add_parser("smoke"); s.add_argument("--dept", default="docs"); s.add_argument("--skip-mcp", action="store_true")
     s.add_argument("--media", action="store_true", help="also make a small image through ComfyUI")
-    s.add_argument("--media-only", action="store_true", help="only the media checks"); s.set_defaults(f=cmd_smoke)
+    s.add_argument("--media-only", action="store_true", help="only the media checks")
+    s.add_argument("--photos", action="store_true", help="also check photo search (generated pictures only)")
+    s.add_argument("--photos-only", action="store_true", help="only the photo-search checks"); s.set_defaults(f=cmd_smoke)
     s = sub.add_parser("claude-env"); s.add_argument("--shell", choices=["powershell", "bash"], default="bash"); s.set_defaults(f=cmd_claude_env)
     s = sub.add_parser("why-routed"); s.add_argument("--last", type=int, default=10); s.add_argument("--days", type=int, default=7); s.set_defaults(f=cmd_why_routed)
     s = sub.add_parser("usage", help="every model the stack ran (gateway, Whisper, ComfyUI, direct Ollama): the tray's Usage tab as text")
@@ -880,6 +952,13 @@ def main(argv=None):
     s = sub.add_parser("media", help="ComfyUI and media models under media.root: check, install, provision (Open WebUI's image, embedding and microphone settings), gpu chat|media")
     s.add_argument("action", choices=["check", "install", "provision", "gpu"]); s.add_argument("mode", nargs="?", choices=["chat", "media"])
     s.set_defaults(f=cmd_media)
+    s = sub.add_parser("photos", help="private photo search for Open WebUI: install, provision, status, index, pause, resume, retry, selftest")
+    s.add_argument("action", choices=["install", "provision", "status", "index", "pause", "resume", "retry", "selftest"])
+    s.add_argument("--rebuild", action="store_true", help="index: forget every vector and index again (after a model change)")
+    s.add_argument("--device", choices=["cpu", "cuda"], help="selftest: force the device")
+    s.add_argument("--index", help="install: the private index folder (outside the media folder and every agent folder)")
+    s.add_argument("--here", action="store_true", help="act on this checkout's own stack even when the app is installed")
+    s.set_defaults(f=cmd_photos)
     s = sub.add_parser("dictate", help="voice typing in any app: install, run, start/stop, status, transcribe a WAV")
     s.add_argument("action", choices=["install", "run", "start", "stop", "status", "toggle", "show", "hide", "reload", "check", "transcribe"])
     s.add_argument("file", nargs="?"); s.add_argument("--style", choices=["verbatim", "clean", "concise"])

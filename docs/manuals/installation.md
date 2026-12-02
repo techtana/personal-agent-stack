@@ -349,6 +349,28 @@ From the command line: `uv run scripts/stack.py media check` (path guard and wha
 `media provision`. `stack.py build` and setup stop with a "path guard" error when a media folder is outside
 `agent_access.allowed_roots`.
 
+### 6c. Photo search (optional)
+
+Tick **Photo search (in Open WebUI)** on the installer's features page (about 8 GB: its own Python environment and two
+Apache-2.0 models, SigLIP 2 and DINOv2, in the Hugging Face cache); it comes with Open WebUI and needs the **Media**
+folder. Page 2 then also asks for the **Private photo index** folder. That folder holds a thumbnail and search data for
+every photo (about 0.1 MB a photo), so it must be outside the media folder, outside every folder in
+`agent_access.allowed_roots`, outside the app's folders and outside the source checkout; the page refuses one that is
+not. It is written to `machines/<HOST>.yaml` as `photo_search.data_dir`, with `services.photo_search: native`. Setup
+then:
+
+- builds `<media.root>\photo-search\.venv` from the python.org Python, pinning every package ComfyUI already runs
+  (those passed Smart App Control), and imports every compiled module to catch a refused DLL now;
+- checks each model's licence through the Hugging Face API and downloads it into `HF_HOME`;
+- installs the **Photo search** model in Open WebUI (a Pipe function, after a backup `webui.db.bak-<time>-photos`).
+  Its valves name the key file in the index folder, not the key. Without an Open WebUI admin account yet, it prints
+  the steps to add it by hand.
+
+The service creates the index folder and its keys the first time it starts. Choose the folders to index in the
+tray's **Photos** tab. From the command line: `uv run scripts/stack.py photos install --index <folder>`,
+`photos provision`, `photos status`, `photos selftest` (generated pictures only); from a source checkout they act on
+the installed app (`--here` acts on the checkout's own stack). There is no search command.
+
 ### 7. External models
 
 Off. The project is private first: every tier runs on local models, and an API key in `.env` changes nothing.

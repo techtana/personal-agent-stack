@@ -61,6 +61,12 @@ Files are kept current: when understanding improves, the explanation is rewritte
     stage, from what kind of request it is to who owns the GPU, and what happens when things change mid-chat. For
     the "Auto" router and the GPU mode.
 
+**Photo search**
+
+13. [photo-search.md](photo-search.md): vectors, SigLIP 2 for "what is in it" and DINOv2 for "the same thing",
+    tiles for small objects, PCA whitening, SIFT and RANSAC to prove a crop, the GPU hand-off and the privacy
+    controls. For anyone working on `photosearch/`.
+
 **Elsewhere in the repo**
 
 - UX: the `/ux-rules` skill carries its own researched catalog of 122 UX rules with evidence grades and sources, in

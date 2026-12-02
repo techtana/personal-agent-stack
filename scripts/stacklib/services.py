@@ -14,9 +14,10 @@ from pathlib import Path
 from . import IS_WINDOWS, LITELLM_DIR, REPO, TRACES_DIR, catalog, claude_access, env_value, info, load_dotenv, procname, warn, which
 from . import webfilter
 
-# Media services (ComfyUI, Kokoro) start before Open WebUI, which points its image and speech settings at them.
-# Voice typing (dictation) comes last: it needs only the gateway, for its cleanup.
-SERVICE_ORDER = ["phoenix", "litellm", "orchestrator", "comfyui", "kokoro", "open_webui", "dictation"]
+# Media services (ComfyUI, Kokoro) start before Open WebUI, which points its image and speech settings at them; so does
+# photo search, whose Pipe runs inside Open WebUI. Voice typing (dictation) comes last: it needs only the gateway, for
+# its cleanup.
+SERVICE_ORDER = ["phoenix", "litellm", "orchestrator", "comfyui", "kokoro", "photo_search", "open_webui", "dictation"]
 
 
 def starts_with_tray(profile: dict, svc: str) -> bool:
@@ -163,6 +164,7 @@ def health_url(profile: dict, svc: str) -> str:
         "ollama": f"http://127.0.0.1:{p['ollama']}/api/version",
         "comfyui": f"http://127.0.0.1:{p['comfyui']}/system_stats",
         "kokoro": f"http://127.0.0.1:{p['kokoro']}/v1/models",
+        "photo_search": f"http://127.0.0.1:{p['photo_search']}/healthz",
         "dictation": f"http://127.0.0.1:{p['dictation']}/health",
     }[svc]
 
@@ -234,6 +236,12 @@ def commands(profile: dict) -> dict[str, dict]:
             spec = media.service_command(profile, svc, base_env)
             if spec:
                 out[svc] = spec
+    if profile["services"].get("photo_search") == "native":
+        from . import photos
+
+        spec = photos.service_command(profile)  # its own minimal environment: no .env secrets
+        if spec:
+            out["photo_search"] = spec
     if profile["services"].get("open_webui") == "native":
         out["open_webui"] = {
             "cmd": [*tool_command("open_webui"), "serve", "--host", "127.0.0.1", "--port", str(p["open_webui"])],
@@ -344,6 +352,7 @@ EXPECTED_IMAGES = {
     "open_webui": ("open-webui",),
     "comfyui": ("python",),
     "kokoro": ("python", "uv"),
+    "photo_search": ("python",),
     "dictation": ("pythonw", "python"),
 }
 EXPECTED_IMAGES = {svc: (*names, procname.NAMES[svc].lower()) for svc, names in EXPECTED_IMAGES.items()}

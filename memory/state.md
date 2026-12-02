@@ -1,6 +1,7 @@
 # Stack state (mutable; machine facts, measurements, open items)
 
-Updated: 2026-11-09 (speech models beside Whisper, and the installer's system check; open item 42). Before that,
+Updated: 2026-11-27 (photo search merged with the installer's feature catalog; open item 43). Before that,
+2026-11-09 (speech models beside Whisper, and the installer's system check; open item 42). Before that,
 the same day (Claude's own keys and the tray's Claude switch; open item 41; recordings removed from this PC,
 item 37). Before that, 2026-11-08 (Thai voices for read aloud, Kokoro Thai; open item 40). Before that, the same day (Mandarin
 voices for read aloud, Kokoro v1.1-zh; open item 39). Before that, the same day
@@ -932,6 +933,29 @@ once across a session restart.
    - After merging: rerun install.cmd from the main checkout (it updates the app); the installer's first page runs
      the check. To try a model, pick it under Speech model in the tray's Settings tab.
 
+43. Photo search (built 2026-11-07, merged with main's feature catalog 2026-11-27; branch
+   claude/personal-agent-photo-search-adac30; plan docs/design/plans/2026-11-07-photo-search.md): `photosearch/` service
+   (SigLIP 2 so400m for words and whole photos, DINOv2-with-registers base for 53 tiles per 4:3 photo, OpenCV SIFT +
+   RANSAC for exact crops), the Open WebUI Pipe `config/openwebui/functions/photo_search.py`, `stack.py photos ...`
+   (routed to the installed app; `--here` for a checkout), the tray's Photos tab and Settings, the installer feature
+   `photos` (needs the media folder and Open WebUI; the folders page asks for the private index folder), Remove (keeps
+   the index), the Storage card, a syscheck verdict, usage records (source `photo-search`), PAS-PhotoSearch.exe.
+   Only Open WebUI may search (key + the caller must own Open WebUI's listening port); no Claude access by design.
+   Installed 2026-11-07 (owner approved): `D:\media\photo-search\.venv` from python.org 3.14.7 with ComfyUI's pins
+   (torch 2.14.1+cu130, transformers 5.22.1) plus opencv-python-headless 5.0.0 and pillow-heif 1.8.1; Smart App Control
+   accepted every module. Models in D:\huggingface: siglip2-so400m-patch14-384 @e8e48729 (4.3 GB on disk),
+   dinov2-with-registers-base @a1d738cc (0.33 GB), both apache-2.0 per the HF API. Generated pictures only:
+   `photos selftest` 9/9 on cuda; 48 generated 12 MP JPEGs (2.96 MB avg), chat model not loaded: 4.0 photos/s on the
+   GPU (2.3/s before the tiles were cut on the GPU), peak 1.64 GB VRAM (budget 2.5 GB), so about 1.2 h for 17k photos
+   and 3.5 h for 50k; CPU 12.9 s per photo. 2026-11-27: RAM 0.54 GB idle, 1.8 GB after GPU indexing, 2.9 GB after a
+   word search with the text tower in bfloat16 on the CPU (4.4 GB in float32; first word search 3.6 s instead of
+   9.5 s), 3.6 GB after a photo search, peak 4.4 GB; 1.07 GB of VRAM held after a photo search; the index takes about
+   94 KB per photo. Not done: the app at %LOCALAPPDATA%\Programs\AgentStack has no photo search until install.cmd runs
+   from the main checkout after the merge (then tick Photo search in the installer); no index folder created; no
+   folder of the owner's chosen or indexed; the Pipe not provisioned into Open WebUI; `smoke --photos` not run; no
+   real photo searched; thresholds tuned only on generated pictures; crops under ~25% of a flat generated picture do
+   not verify as exact (they rank first under Same object); the Pipe's image path in Open WebUI 0.12.3 not checked in
+   a browser; the tray's Photos tab and the installer's index card seen only in renders with stubbed services.
 15. Installer (2026-11-01, branch claude/interactive-installer-paths-77aabe): `install.cmd` / `stack.py install` asks for the models
    and Python tools folders, then runs setup in a detached worker (state in `.run/install/state.json`). That day drive D:
    (USB SSD) was not connected, so OLLAMA_MODELS=D:\ollama\models broke every pull. Verified with unit tests, a render

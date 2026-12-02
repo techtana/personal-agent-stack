@@ -26,7 +26,7 @@ from pathlib import Path
 import yaml
 
 from . import ENV_FILE, IS_WINDOWS, REPO, info, load_dotenv, warn, which
-from . import agents_build, catalog, claude_access, claude_env, clients, disks, features, litellm_build, media, ollama, procname, services, winget_build
+from . import agents_build, catalog, claude_access, claude_env, clients, disks, features, litellm_build, media, ollama, photos, procname, services, winget_build
 from . import profile as prof
 
 INSTALL_DIR = REPO / ".run" / "install"   # under the repository, not data_dir: it must not move while setup runs
@@ -227,6 +227,7 @@ def defaults(profile: dict) -> dict:
         "estimates": features.estimates(profile, hw),
         "choice": features.initial_choice(status, hw),
         "options": features.current_options(profile),
+        "photo_index": default_photo_index(profile, store),
     }
 
 
@@ -244,10 +245,10 @@ def tools_need_gb(chosen, est: dict, status: dict, moving: bool = False) -> floa
 
 
 def media_need_gb(chosen, est: dict, status: dict, moved: bool = False) -> float:
-    """Space the media folder needs: ComfyUI and Whisper for recordings, plus voice typing's environment, which goes
-    there when the profile has a media folder. Shared downloads (the Whisper model) count once. `moved`: the folder
+    """Space the media folder needs: ComfyUI and Whisper for recordings, voice typing's environment, which goes there
+    when the profile has a media folder, and photo search's environment and models. Shared downloads (the Whisper model) count once. `moved`: the folder
     differs from the profile's media.root, so what is installed in the old one is installed again."""
-    ids = [f for f in ("images", "voice_typing", "read_aloud") if f in set(chosen)]
+    ids = [f for f in ("images", "voice_typing", "read_aloud", "photos") if f in set(chosen)]
     installed = set() if moved else {f for f in ids if status[f].installed}
     return features.download_gb(ids, est, installed, full=moved) or 0.1
 
@@ -277,6 +278,17 @@ def needs_media(chosen) -> bool:
     return any(features.BY_ID[f].needs_media for f in chosen if f in features.BY_ID)
 
 
+def folder_missing(profile: dict, fid: str) -> str:
+    """The folder installing `fid` (with what it runs inside) needs and the profile does not have yet, in words ("" when
+    none): the tray then opens the installer, which asks for it."""
+    want = features.with_requirements({fid})
+    if needs_media(want) and not (profile.get("media") or {}).get("root"):
+        return "a media folder"
+    if "photos" in want and not (profile.get("photo_search") or {}).get("data_dir"):
+        return "a folder for the private photo index"
+    return ""
+
+
 # The setup steps that install (or repair) one feature, for the tray's Install button: the rest of STEPS do not touch it.
 FEATURE_STEPS = {
     "models": ["pull"],
@@ -286,6 +298,7 @@ FEATURE_STEPS = {
     "images": ["media"],
     "voice_typing": ["secrets", "dictation"],
     "read_aloud": ["dictation", "read_aloud"],
+    "photos": ["photos"],
     "openclaw": ["openclaw"],
 }
 
@@ -339,6 +352,27 @@ def save_paths(profile: dict, model_store: str) -> Path:
         raise ValueError(f"could not write the models folder into {path.name} safely; edit it by hand")
     path.write_text(text, encoding="utf-8", newline="\n")
     return path
+
+
+PHOTO_INDEX_GB = 6.0  # thumbnails and vectors for ~50k photos
+
+
+def default_photo_index(profile: dict, model_store: str) -> str:
+    """The profile's photo_search.data_dir, else <models drive>\\photo-index: next to the media folder, not inside it."""
+    if (profile.get("photo_search") or {}).get("data_dir"):
+        return profile["photo_search"]["data_dir"]
+    if IS_WINDOWS and model_store:
+        return str(Path(Path(model_store).anchor) / "photo-index")
+    return str(Path.home() / "photo-index")
+
+
+def photo_index_problem(profile: dict, folder: str, media_root: str = "") -> str:
+    """"" when the private photo index may go there (paths.private_index_problem), with the media folder about to be
+    chosen counted as an agent folder too."""
+    from . import paths
+
+    m = profile.get("media") or {}
+    return paths.private_index_problem(profile, folder, (media_root, m.get("root") or "", m.get("hf_home") or ""))
 
 
 def default_media_root(profile: dict, model_store: str) -> str:
@@ -428,10 +462,12 @@ def option_edits(profile: dict, chosen, options: dict[tuple[str, str], str]) -> 
 
 
 def save_features(profile: dict, chosen, media_root: str = "", status: dict | None = None,
-                  options: dict[tuple[str, str], str] | None = None, remove=(), packs=None) -> Path | None:
+                  options: dict[tuple[str, str], str] | None = None, remove=(), packs=None,
+                  photo_index: str = "") -> Path | None:
     """Write what the installer's features page chose into machines/<HOST>.yaml, keeping comments: the switches in
-    FEATURE_SWITCHES, the options chosen next to the features (option_edits), and the media folder when a chosen
-    feature installs there. Only values that change are written.
+    FEATURE_SWITCHES, the options chosen next to the features (option_edits), the media folder when a chosen
+    feature installs there, and photo search's private index folder when it is chosen. Only values that change are
+    written.
 
     A feature that is installed and on stays on, whatever `chosen` says: the installer adds features and turns one off
     only to remove it, and that switch is left to the removal step (`remove`), which turns it off the way Settings does
@@ -456,6 +492,9 @@ def save_features(profile: dict, chosen, media_root: str = "", status: dict | No
     if media_root and needs_media(chosen) and (profile.get("media") or {}).get("root") != media_root:
         text, roots = _with_media_root(text, profile, media_root)
         want.update({("media", "root"): media_root, ("agent_access", "allowed_roots"): roots})
+    if photo_index and "photos" in chosen and (profile.get("photo_search") or {}).get("data_dir") != photo_index:
+        text = set_key(text, "photo_search", "data_dir", photo_index)
+        want[("photo_search", "data_dir")] = photo_index
     have_packs = list((profile.get("read_aloud") or {}).get("packs") or [])
     if packs is not None and "read_aloud" in chosen and sorted(packs) != sorted(have_packs):
         text = set_key(text, "read_aloud", "packs", list(packs))   # the read aloud step downloads them
@@ -789,6 +828,22 @@ def step_media(plan: Plan, profile: dict, report) -> str:
     return "; ".join(notes)
 
 
+def step_photos(plan: Plan, profile: dict, report) -> str:
+    """Photo search's environment and models, only where it is turned on (services.photo_search: native, written with
+    its private index folder by save_features); it is opt-in because it downloads about 5 GB and indexes the folders
+    the owner picks."""
+    if profile["services"].get("photo_search") != "native":
+        raise Skip("not chosen; tick Photo search in the installer, or run `uv run scripts/stack.py photos install`")
+    if not (profile.get("media") or {}).get("root"):
+        raise Skip("no media folder in the machine profile (media.root); photo search installs below it")
+    problem = photo_index_problem(profile, (profile.get("photo_search") or {}).get("data_dir") or "")
+    if problem:
+        raise RuntimeError(problem)
+    notes = [photos.install(profile, report), photos.provision_pipe(profile)]
+    notes.append("choose the folders to index in the tray's Photos tab")
+    return "; ".join(notes)
+
+
 def step_dictation(plan: Plan, profile: dict, report) -> str:
     """Voice typing's environment, only where it is turned on (services.dictation: native); it is opt-in because it
     holds a microphone hotkey and about 1.2 GB of VRAM while loaded."""
@@ -1105,6 +1160,7 @@ STEPS = (
     ("pull", "Download models", step_pull),
     ("huggingface", "Set up the Hugging Face cache", step_huggingface),
     ("media", "Install ComfyUI and the image model", step_media),
+    ("photos", "Set up photo search", step_photos),
     ("dictation", "Install voice typing (speech model)", step_dictation),
     ("read_aloud", "Install read aloud (Kokoro voices)", step_read_aloud),
     ("openclaw", "Install OpenClaw", step_openclaw),
@@ -1213,8 +1269,9 @@ def start_feature(profile: dict, fid: str, status: dict | None = None) -> int:
         raise RuntimeError("setup is already running; try again when it has finished")
     status = features.statuses(profile) if status is None else status
     want = features.with_requirements({fid})
-    if any(features.BY_ID[f].needs_media for f in want) and not (profile.get("media") or {}).get("root"):
-        raise ValueError(f"{features.BY_ID[fid].short} needs a media folder; the installer asks for one")
+    missing = folder_missing(profile, fid)
+    if missing:
+        raise ValueError(f"{features.BY_ID[fid].short} needs {missing}; the installer asks for one")
     on = {f for f, s in status.items() if s.on or s.locked}
     save_features(profile, on | want, status=status)
     steps = sorted({s for f in want for s in FEATURE_STEPS.get(f, [])}, key=[s[0] for s in STEPS].index)

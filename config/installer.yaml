@@ -510,6 +510,11 @@ features:
   web_filter: {disk_gb: 0.01, ram_gb: 0.01}  # measured: 3.1 MB for Phishing Army's list; nothing runs
   tracing: {disk_gb: 0.5, ram_gb: 0.4}       # measured: 0.54 GB on disk
   images: {disk_gb: 16.8, ram_gb: 1.5, ram_busy_gb: 8.0, vram_gb: 0.4, vram_busy_gb: 10.5}   # measured: 16.8 GB, 11.6 GB peak
+  # measured 2026-11-27: environment 3.3 GB + SigLIP 2 so400m 4.3 GB + DINOv2 base 0.3 GB; 0.54 GB idle, 3.6 GB after a
+  # word and a photo search (text tower in bfloat16 on the CPU), 1.63 GB of GPU memory at the indexing peak. Held GPU
+  # memory counts 0: a search uses the GPU only with 1.5 GB free (1.07 GB until 10 idle minutes), and indexing takes the
+  # card only after unloading an idle chat model, so it never pushes another model out.
+  photos: {disk_gb: 7.9, ram_gb: 0.6, ram_busy_gb: 3.0, vram_gb: 0.0, vram_busy_gb: 1.7}
   voice_typing: {disk_gb: 0.3, ram_gb: 0.4}  # measured: 0.25 GB environment
   recordings: {disk_gb: 2.4, ram_gb: 0.5, vram_gb: 1.1}   # no longer offered; its figures size an old install
   openclaw: {disk_gb: 0.5, ram_gb: 0.3}      # measured: 0.50 GB

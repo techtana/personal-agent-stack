@@ -62,6 +62,10 @@ FEATURES: tuple[Feature, ...] = (
     Feature("images", "Image generation (ComfyUI)", "ComfyUI",
             "ComfyUI with the Z-Image-Turbo model (Apache-2.0) makes pictures for the chat's image button.",
             services=("comfyui",), needs_media=True),
+    Feature("photos", "Photo search (in Open WebUI)", "photo search",
+            "Find your own photos by a description, by a photo or by a crop of one, from Open WebUI's Photo search "
+            "model. The index stays in a private folder outside the agent folders, and only Open WebUI can search it.",
+            services=("photo_search",), needs_media=True, requires=("chat",)),
     Feature("voice_typing", "Voice typing (speech to text)", "voice typing",
             "A hotkey and a floating mic button type what you say into any app. The speech model (Whisper, or NVIDIA's "
             "Parakeet or Canary-Qwen) transcribes on this PC.", services=("dictation",)),
@@ -90,6 +94,7 @@ SWITCHES = {
     "chat": ("services", "open_webui", "native", "off"),
     "tracing": ("observability", "phoenix", True, False),
     "images": ("services", "comfyui", "native", "off"),
+    "photos": ("services", "photo_search", "native", "off"),
     "voice_typing": ("services", "dictation", "native", "off"),
     "read_aloud": ("read_aloud", "enabled", True, False),
     "web_filter": ("web_filter", "enabled", True, False),
@@ -438,6 +443,27 @@ def estimate(fid: str, profile: dict, hw: Hardware, loaded: list[dict] | None = 
             basis=f"Measured on {REFERENCE}: {fp['disk_gb']:.1f} GB on disk, 11.6 GB of GPU memory on the card at the "
                   f"peak, {per_image:.0f} s per 1024 x 1024 image at 8 steps"
                   + ("" if exact else " (other sizes and steps scaled from that)") + ". System memory is an estimate.")
+    if fid == "photos":
+        ps = profile.get("photo_search") or {}
+        on_gpu = gpu and str(ps.get("gpu") or "auto") != "never"
+        idle = float(ps.get("yield_idle_minutes") or 10)
+        return Estimate(
+            disk_gb=fp["disk_gb"], ram_gb=fp["ram_gb"], ram_busy_gb=fp["ram_busy_gb"],
+            vram_gb=fp["vram_gb"] if gpu else 0.0, vram_busy_gb=fp["vram_busy_gb"] if on_gpu else 0.0,
+            cpu_threads=1.0 if on_gpu else hw.threads / 2,
+            gpu_short=f"indexing after {idle:.0f} idle min" if on_gpu else "none (CPU)",
+            gpu=(f"indexes about 4 photos a second (a first index of 20,000 photos takes about 1.5 hours), only after "
+                 f"chat has been idle for {idle:.0f} minutes: it unloads the chat model first and steps aside as soon "
+                 "as you chat or make an image" if on_gpu else
+                 "none: indexing runs on the CPU, about 13 s per photo, so a first index of thousands takes days"),
+            cpu=f"{_cpu(1.0 if on_gpu else hw.threads / 2, hw)} logical processors while it indexes; almost none "
+                "while it waits",
+            held=("the service runs all the time; its models load for indexing or a search and are freed after "
+                  f"{float(ps.get('idle_unload_minutes') or 10):.0f} idle minutes"),
+            basis=f"Measured on {REFERENCE}: {fp['disk_gb']:.1f} GB on disk (its environment and the SigLIP 2 and "
+                  "DINOv2 models), 1.6 GB of GPU memory at the peak while indexing, 4.0 photos a second on generated "
+                  "12-megapixel photos, 0.5 GB of RAM idle and up to 3.6 GB after searches.",
+            note="The private index takes about 0.1 MB per photo in the folder you choose (5 GB for 50,000 photos).")
     if fid == "voice_typing":
         return _voice_typing_estimate(profile, hw, fp, gpu)
     if fid == "recordings":
@@ -1010,6 +1036,22 @@ def _status_images(profile: dict, **_) -> Status:
     return _switch(False, on, "ComfyUI", "", "Image generation")
 
 
+def _status_photos(profile: dict, **_) -> Status:
+    from . import photos
+
+    on = switch_on("photos", profile)
+    if not (profile.get("media") or {}).get("root") or not photos.installed(profile):
+        return _switch(False, on, "Photo search", "", "Photo search")
+    if not photos.models_cached(profile):
+        return Status(False, on, "Models missing", "Photo search is installed, but its SigLIP 2 or DINOv2 model is not "
+                                                   "in the Hugging Face cache: run the installer again.", "warn")
+    if on and not photos.data_dir(profile):
+        return Status(True, on, "No index folder", "Photo search has no folder for its private index: tick it in the "
+                                                   "installer, which asks for one.", "warn")
+    return _switch(True, on, "Photo search", f"Its program in {photos.program_dir(profile)}; choose the folders to "
+                                             "index on the tray's Photos tab.", "Photo search")
+
+
 def _status_read_aloud(profile: dict, **_) -> Status:
     from . import dictation
     from .dictation.hotkey import label
@@ -1107,7 +1149,8 @@ def _status_web_filter(profile: dict, **_) -> Status:
 
 _STATUS = {"models": _status_models, "gateway": _status_gateway, "chat": _status_chat, "tracing": _status_tracing,
            "web_filter": _status_web_filter,
-           "images": _status_images, "voice_typing": _status_voice_typing, "read_aloud": _status_read_aloud,
+           "images": _status_images, "photos": _status_photos, "voice_typing": _status_voice_typing,
+           "read_aloud": _status_read_aloud,
            "recordings": _status_recordings,
            "openclaw": _status_openclaw}
 
@@ -1157,6 +1200,7 @@ RECOMMENDED = {
     "web_filter": lambda hw: True,                    # a few MB of lists; nothing runs
     "tracing": lambda hw: not hw.smart_app_control,   # Smart App Control blocked Phoenix on the reference PC
     "images": lambda hw: hw.vram_gb >= 10,            # Z-Image-Turbo int8 peaks at 10.5 GB; smaller cards offload
+    "photos": lambda hw: False,                       # 8 GB of downloads, and it reads the owner's photos: only when asked
     "voice_typing": lambda hw: False,                 # holds a hotkey and 1.2 GB of GPU memory: only when asked for
     "read_aloud": lambda hw: False,                   # another hotkey, and Kokoro's 0.35 GB: only when asked for
     "openclaw": lambda hw: True,

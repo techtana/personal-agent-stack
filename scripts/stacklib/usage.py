@@ -51,6 +51,9 @@ SOURCES: dict[str, Source] = {
                          "scripts/whisper_mcp.py, the local-whisper MCP server Claude Desktop starts"),
     "comfyui": Source("ComfyUI", ("image",), "scripts/stacklib/comfy_usage.py, from ComfyUI's job history"),
     "ollama": Source("Ollama (direct)", ("chat", "load"), "scripts/stacklib/ollama.py: stack.py bench and the warm-up"),
+    "photo-search": Source("Photo search", ("embedding", "load"),
+                           "photosearch/indexer.py (each indexing batch, and the chat model loaded again after one) and "
+                           "photosearch/service.py (each search)"),
 }
 
 # Programs that call the gateway with User-Agent agent-stack-<id> (usage_log.user_agent): id -> client name shown.
@@ -74,6 +77,8 @@ SERVICE_MODELS: dict[str, str | None] = {
                   "`stack.py media provision` points it there, else its own Whisper, in UNCOUNTED",
     "comfyui": "image jobs, collected from ComfyUI's history by the tray (source comfyui)",
     "kokoro": "text to speech, in UNCOUNTED until it records its calls",
+    "photo_search": "SigLIP 2 and DINOv2 on this PC, one record per indexing batch and per search (source photo-search; "
+                    "counts and timings only, no path or query)",
     "dictation": "Whisper calls (source voice-typing): its own, and Open WebUI's microphone through "
                  "/v1/audio/transcriptions (client Open WebUI); the text clean-up through the gateway "
                  "(agent-stack-voice-typing); refining selected text through the gateway (agent-stack-refine); "
