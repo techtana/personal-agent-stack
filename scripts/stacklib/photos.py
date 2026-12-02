@@ -58,6 +58,14 @@ def installed(profile: dict) -> bool:
     return bool(py and py.exists())
 
 
+def hf_home(profile: dict) -> str:
+    """The Hugging Face cache the models are in: media.hf_home, else HF_HOME as Windows has it saved (uninstall.hf_home).
+    The service gets a trimmed environment, so it must be told; without it, it looked in the default cache."""
+    from . import uninstall
+
+    return str(uninstall.hf_home(profile))
+
+
 def model_dirs(profile: dict) -> list[tuple[str, Path]]:
     """(repository, its folder in the Hugging Face cache) for the two models."""
     from . import uninstall
@@ -99,10 +107,11 @@ def service_settings(profile: dict) -> dict:
                         "link_hours", "peer_check", "videos", "min_bytes", "min_side", "thresholds") if k in s]
     out = {k: s[k] for k in keep}
     store = (profile.get("ollama_env") or {}).get("OLLAMA_MODELS") or profile.get("model_store") or ""
-    excluded = [x for x in (s.get("program_dir"), m.get("comfyui_dir"), m.get("uv_cache"), m.get("hf_home"), store) if x]
+    hf = hf_home(profile)
+    excluded = [x for x in (s.get("program_dir"), m.get("comfyui_dir"), m.get("uv_cache"), hf, store) if x]
     models_cfg = profile.get("models") or {}
     out.update(
-        port=int(p["photo_search"]), hf_home=m.get("hf_home") or "", exclude_paths=excluded,
+        port=int(p["photo_search"]), hf_home=hf, exclude_paths=excluded,
         ollama_url=f"http://127.0.0.1:{p['ollama']}",
         comfyui_url=f"http://127.0.0.1:{p['comfyui']}" if (profile.get("services") or {}).get("comfyui") == "native" else "",
         keep_alive=str((profile.get("ollama_env") or {}).get("OLLAMA_KEEP_ALIVE") or "5m"),
@@ -125,7 +134,7 @@ def service_env(profile: dict) -> dict[str, str]:
     env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                PYTHONPATH=str(REPO / "scripts"), PHOTO_SEARCH_SETTINGS=json.dumps(service_settings(profile)),
                **usage_log.env_for(profile))
-    hf = (profile.get("media") or {}).get("hf_home")
+    hf = hf_home(profile)
     if hf:
         env["HF_HOME"] = hf
     return env
