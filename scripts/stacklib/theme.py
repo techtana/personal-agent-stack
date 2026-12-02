@@ -125,17 +125,21 @@ def apply(root, theme: str | None = None) -> dict:
           bordercolor=[("focus", t["accent"])], lightcolor=[("focus", t["accent"])])
     root.option_add("*TCombobox*Listbox.background", t["card"])
     root.option_add("*TCombobox*Listbox.foreground", t["ink"])
-    root.option_add("*TCombobox*Listbox.selectBackground", t["select"])
-    root.option_add("*TCombobox*Listbox.selectForeground", t["ink"])
+    # The chosen row: the accent fill with its ink (3:1 or more against the card), not a tint of the card.
+    root.option_add("*TCombobox*Listbox.selectBackground", t["accent"])
+    root.option_add("*TCombobox*Listbox.selectForeground", t["accent_ink"])
     s.configure("TNotebook", background=t["page"], borderwidth=0, tabmargins=(0, 0, 0, 0))
     s.configure("TNotebook.Tab", background=t["page"], foreground=t["ink2"], padding=(16, 7), borderwidth=0, font=(FONT, 10))
     s.map("TNotebook.Tab", background=[("selected", t["card"])], foreground=[("selected", t["ink"])],
           lightcolor=[("focus", "selected", t["accent"]), ("selected", t["card"])],
           bordercolor=[("focus", "selected", t["accent"]), ("selected", t["border"])], expand=[("selected", (0, 0, 0, 0))])
     s.configure("Treeview", background=t["card"], fieldbackground=t["card"], foreground=t["ink"], rowheight=26, borderwidth=0)
-    s.map("Treeview", background=[("selected", t["select"])], foreground=[("selected", t["ink"])])
+    s.map("Treeview", background=[("selected", t["accent"])], foreground=[("selected", t["accent_ink"])])
     s.configure("Treeview.Heading", background=t["card"], foreground=t["ink2"], relief="flat", font=(FONT, 9, "bold"), padding=(6, 4))
     s.map("Treeview.Heading", background=[("active", t["hover"])])
     s.configure("Vertical.TScrollbar", background=t["card"], troughcolor=t["page"], arrowcolor=t["ink2"], bordercolor=t["page"])
+    # Enter presses the focused button, as on Windows (ttk answers only Space). "break" keeps a window's own
+    # <Return> binding (the installer's Next and Install) from also running when Back or Cancel has the focus.
+    root.bind_class("TButton", "<Return>", lambda e: (e.widget.invoke(), "break")[1])
 
     return t

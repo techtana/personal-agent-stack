@@ -748,10 +748,11 @@ class TrayApp:
             pystray.Menu.SEPARATOR,
             *[pystray.MenuItem(self._status_text(s), None, enabled=False) for s in self._service_order()],
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Open chat (Open WebUI)", lambda *_: webbrowser.open(links["open_webui"])),
-            pystray.MenuItem("Open traces (Phoenix)", lambda *_: webbrowser.open(links["phoenix"])),
-            pystray.MenuItem("Open gateway admin (LiteLLM)", lambda *_: webbrowser.open(links["litellm"])),
-            pystray.MenuItem("Open image studio (ComfyUI)", lambda *_: webbrowser.open(links["comfyui"])),
+            # Greyed while the service is not up: its page would only show the browser's error.
+            *[pystray.MenuItem(text, lambda *_, s=svc: webbrowser.open(links[s]),
+                               enabled=lambda _item, s=svc: bool(self.rows.get(s, {}).get("healthy")))
+              for text, svc in (("Open chat (Open WebUI)", "open_webui"), ("Open traces (Phoenix)", "phoenix"),
+                                ("Open gateway admin (LiteLLM)", "litellm"), ("Open image studio (ComfyUI)", "comfyui"))],
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Voice typing button", lambda *_: self.set_dictation_button(not self.dictation_button),
                              checked=lambda _item: bool(self.dictation_button),
@@ -882,6 +883,24 @@ class TrayApp:
         inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
         canvas.bind("<Configure>", lambda e: canvas.itemconfigure(win, width=e.width))
         self.scroll_canvases[str(tab)] = canvas
+
+        def reveal(e) -> None:
+            """Keyboard focus moved to a control in this area: scroll it into view (A11Y-03)."""
+            w = e.widget
+            if not isinstance(w, tk.Misc) or not str(w).startswith(str(inner) + "."):
+                return
+            total = inner.winfo_height()
+            if total <= canvas.winfo_height():
+                return
+            top = w.winfo_rooty() - inner.winfo_rooty()
+            bottom = top + w.winfo_height()
+            view = canvas.canvasy(0)
+            if top - GAP_M < view:
+                canvas.yview_moveto(max(0, top - GAP_M) / total)
+            elif bottom + GAP_M > view + canvas.winfo_height():
+                canvas.yview_moveto((bottom + GAP_M - canvas.winfo_height()) / total)
+
+        self.window.bind("<FocusIn>", reveal, add="+")
         return holder, inner
 
     def _wheel(self, e) -> None:
@@ -958,7 +977,8 @@ class TrayApp:
 
         bar = ttk.Frame(tab, padding=(0, GAP_M, 0, 0))
         bar.grid(row=1, column=0, sticky="we")
-        ttk.Button(bar, text="Open chat", style="Accent.TButton", command=lambda: self.open_url("open_webui")).pack(side="left")
+        self.chat_btn = ttk.Button(bar, text="Open chat", style="Accent.TButton", command=lambda: self.open_url("open_webui"))
+        self.chat_btn.pack(side="left")
         self.start_btn = ttk.Button(bar, text="Start all", command=self.start_all)
         self.start_btn.pack(side="left", padx=(GAP_S, GAP_XS))
         self.stop_btn = ttk.Button(bar, text="Stop all", command=self.stop_all)
@@ -1021,8 +1041,7 @@ class TrayApp:
             state.grid(row=row, column=2, sticky="nw", padx=GAP_M)
             actions = ttk.Frame(card, style="Card.TFrame")
             actions.grid(row=row, column=3, sticky="ne", padx=(0, GAP_S))
-            if svc in links:
-                self._action(actions, "Open", lambda s=svc: self.open_url(s))
+            open_btn = self._action(actions, "Open", lambda s=svc: self.open_url(s)) if svc in links else None
             if svc == "dictation":
                 # Bring back (or hide) the floating mic and refine buttons without opening Settings.
                 self.dictation_btn = self._action(actions, "Hide mic", lambda: self.set_dictation_button(not self.dictation_button))
@@ -1033,7 +1052,7 @@ class TrayApp:
             toggle = ttk.Button(card, text="Stop", width=BTN_B, command=lambda s=svc: self.toggle(s))
             toggle.grid(row=row, column=4, sticky="ne")
             toggle.grid_remove()   # _render_services shows it where the stack starts and stops the module
-            self.row_widgets[svc] = {"dot": dot, "state": state, "toggle": toggle, "role": role_label,
+            self.row_widgets[svc] = {"dot": dot, "state": state, "toggle": toggle, "role": role_label, "open": open_btn,
                                      "all": [w for w in (line, dot, names, state, actions) if w is not None]}
             if svc == "ollama":
                 self.runner_slots = [self._runner_slot(card, row + 1 + k, k) for k in range(OLLAMA_SLOTS)]
@@ -1229,6 +1248,8 @@ class TrayApp:
                 continue
             row = self.rows.get(svc, {})
             healthy = bool(row.get("healthy"))
+            if w["open"] is not None:   # a page that is not up would only show the browser's error
+                w["open"].configure(state="normal" if healthy else "disabled")
             enabled = svc == "ollama" or svc in self.managed
             up += healthy and enabled
             pid = self.ollama_tree.get("pid") if svc == "ollama" else row.get("pid")
@@ -1307,6 +1328,7 @@ class TrayApp:
         can_start = any(not self._running(s) and s not in self.pending and not self._setup_owns(s) for s in self.managed)
         can_stop = any(self._running(s) and self.pending.get(s, ("",))[0] != "stop" and not self._setup_owns(s)
                        for s in self.managed)
+        self.chat_btn.configure(state="normal" if self.rows.get("open_webui", {}).get("healthy") else "disabled")
         self.start_btn.configure(state="normal" if can_start and not self.busy else "disabled")
         self.stop_btn.configure(state="normal" if can_stop and not self.busy else "disabled")
 
