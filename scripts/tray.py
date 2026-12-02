@@ -31,7 +31,7 @@ import traceback
 import webbrowser
 from datetime import date, datetime, timezone
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import filedialog, messagebox, ttk
 
 LOG_FILE = Path(__file__).resolve().parents[1] / ".run" / "logs" / "tray.log"
 # `stack.py tray` watches the log for these lines (stacklib/startup.py), so keep the two in step.
@@ -89,11 +89,11 @@ import psutil  # noqa: E402
 import pystray  # noqa: E402
 from PIL import ImageTk  # noqa: E402
 
-from stacklib import IS_WINDOWS, clients, media, ollama, process_metrics, procname, profile as prof, services  # noqa: E402
+from stacklib import IS_WINDOWS, clients, media, ollama, photos, process_metrics, procname, profile as prof, services  # noqa: E402
 from stacklib.icon import COLORS, make_icon  # noqa: E402
 from stacklib import settings as cfg  # noqa: E402
 from stacklib import comfy_usage, features, gpu_models, install, modules, startup, storage, uninstall  # noqa: E402
-from stacklib import usage, usage_log, webfilter  # noqa: E402
+from stacklib import claude_access, syscheck, usage, usage_log, webfilter  # noqa: E402
 from stacklib import theme  # noqa: E402
 from stacklib.theme import FONT, THEMES, dark_title_bar, system_theme  # noqa: E402,F401
 
@@ -103,6 +103,8 @@ WEB_FILTER_SECONDS = 600  # between blocked-sites rounds: lists due for download
 START_TIMEOUT = 180  # seconds a started service gets to answer its health check
 RESOURCE_SECONDS = 5  # pause between process samples while the Resources tab is on screen
 RESOURCES_TAB = 3
+PHOTOS_TAB = 4
+PHOTO_SECONDS = 5  # between photo-search status checks while the Photos tab is on screen
 # Each row is named for what the module does, not for the program or model behind it; ROLES names the program.
 LABELS = {
     "ollama": "Local models",
@@ -113,6 +115,7 @@ LABELS = {
     "comfyui": "Image generation",
     "kokoro": "Read aloud",
     "dictation": "Voice typing",
+    "photo_search": "Photo search",
 }
 ROLES = {
     "ollama": "Ollama: runs the chat, embedding and autocomplete models",
@@ -123,9 +126,11 @@ ROLES = {
     "comfyui": "ComfyUI: pictures for the chat's image button",
     "kokoro": "Kokoro: text to speech",
     "dictation": "Whisper: speech to text in any app",
+    "photo_search": "photosearch: finds your photos for Open WebUI's Photo search model",
 }
 # The Services card's order: what everything else needs first, then the apps on top of it.
-ROW_ORDER = ["ollama", "litellm", "orchestrator", "open_webui", "phoenix", "comfyui", "dictation", "kokoro"]
+ROW_ORDER = ["ollama", "litellm", "orchestrator", "open_webui", "phoenix", "comfyui", "photo_search", "dictation",
+             "kokoro"]
 OLLAMA_SLOTS = 4   # rows for Ollama's runners, one per loaded model (OLLAMA_MAX_LOADED_MODELS is 1 or 2 here)
 # Feature states where setup can put back what is missing (a model, the files, Claude Desktop's entry): Repair.
 REPAIR_STATES = {"Models missing", "Model missing", "Files missing", "Not in Claude Desktop"}
@@ -146,6 +151,10 @@ SETTING_GROUPS = [
     ("Voice typing", "dictation", "The mic button and the hotkey that type what you say into any app."),
     ("Refine selected text", "refine", "The pencil button and the hotkeys that rewrite the text you selected."),
     ("Read aloud", "read_aloud", "The speaker button and the hotkey that read the text you selected aloud."),
+    ("Photo search", "photo_search", "How Open WebUI's Photo search model indexes your photos. The folders to index are "
+     "on the Photos tab."),
+    ("Claude", "claude_access", "Whether Claude Code may use the gateway and the agent tools with its own keys "
+     "(also on the Overview)."),
     ("Blocked sites", "web_filter", "Sites Open WebUI's web search and page fetches never use: request catchers, data "
      "brokers, phishing, and your own list."),
     ("Ollama runtime", "ollama_env", "Applying any of these restarts Ollama, which interrupts requests in progress."),
@@ -252,6 +261,8 @@ class TrayApp:
         self.hardware = features.hardware(self.profile)
         self.feature_status: dict[str, features.Status] = {}  # empty until the first check: service rows as before
         self.feature_est = features.estimates(self.profile, self.hardware)
+        self.check_report: syscheck.Report | None = None   # the last system check (installer, setup, stack.py check)
+        self.check_mtime = 0.0
         self.installer: tuple[int, str | None] | None = None  # (pid, start time) of the installer window we opened
         self.installer_note = ""  # what the last Add features click did, shown under the Features card
         self.openclaw_busy = False
@@ -307,7 +318,11 @@ class TrayApp:
         self.icon_color = COLORS["idle"]
         self.icon = pystray.Icon("agent-stack", make_icon(COLORS["idle"]), "Agent Stack: starting", menu=self._menu())
         if autostart:
-            self._act("start", self.managed)
+            first = services.autostart_services(self.profile, self.managed)  # "Start with the tray" on each row
+            skipped = [s for s in self.managed if s not in first]
+            if skipped:
+                print(f"[tray] not started (Start with the tray is off): {', '.join(skipped)}")
+            self._act("start", first)
             # Load the primary model now, so the first chat after login does not wait for it. Ollama may still be
             # starting at login, hence the wait.
             threading.Thread(target=lambda: print(f"[tray] {ollama.warm_primary(self.profile, wait=300)}"), daemon=True).start()
@@ -944,7 +959,8 @@ class TrayApp:
 
         self.tabs = ttk.Notebook(w)
         self.tabs.pack(fill="both", expand=True, padx=18, pady=(4, 18))
-        self.tabs.bind("<<NotebookTabChanged>>", lambda _e: (self._render_usage(), self._sample_resources()))
+        self.tabs.bind("<<NotebookTabChanged>>", lambda _e: (self._render_usage(), self._sample_resources(),
+                                                             self._poll_photos()))
         self.scroll_canvases: dict[str, tk.Canvas] = {}
         # Tk 8.6 on X11 reports the wheel as buttons 4 and 5 (on Windows those are the side buttons).
         wheel = ["<MouseWheel>", *(["<Button-4>", "<Button-5>"] if self.root.tk.call("tk", "windowingsystem") == "x11" else [])]
@@ -960,6 +976,7 @@ class TrayApp:
         self._build_usage(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
         self._build_settings(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
         self._build_resources(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
+        self._build_photos(ttk.Frame(self.tabs, padding=(0, GAP_M, 0, 0)))
 
     # ---------- Overview tab ----------
     def _build_overview(self, tab: ttk.Frame) -> None:
@@ -971,6 +988,7 @@ class TrayApp:
         holder.grid(row=0, column=0, sticky="nsew")
         body.columnconfigure(0, weight=1)
         self._build_services(body)
+        self._build_claude(body)
         self._build_gpu(body)
         self._build_features(body)
         self._build_storage(body)
@@ -1037,6 +1055,12 @@ class TrayApp:
             ttk.Label(names, text=label, style="Card.Name.TLabel").pack(anchor="w")
             role_label = ttk.Label(names, text=role, style="Card.Muted.TLabel")
             role_label.pack(anchor="w")
+            auto = None
+            if svc in services.SERVICE_ORDER:   # Local models is the Ollama app's to start, not the tray's
+                var = tk.BooleanVar(value=services.starts_with_tray(self.profile, svc))
+                box = ttk.Checkbutton(names, text="Start with the tray", variable=var,
+                                      command=lambda s=svc, v=var: self.set_autostart(s, v))
+                auto = (box, var)   # shown by _render_services where the stack starts the module
             state = ttk.Label(card, text="", style="Card.Sub.TLabel", width=-20)
             state.grid(row=row, column=2, sticky="nw", padx=GAP_M)
             actions = ttk.Frame(card, style="Card.TFrame")
@@ -1052,7 +1076,8 @@ class TrayApp:
             toggle = ttk.Button(card, text="Stop", width=BTN_B, command=lambda s=svc: self.toggle(s))
             toggle.grid(row=row, column=4, sticky="ne")
             toggle.grid_remove()   # _render_services shows it where the stack starts and stops the module
-            self.row_widgets[svc] = {"dot": dot, "state": state, "toggle": toggle, "role": role_label, "open": open_btn,
+            self.row_widgets[svc] = {"dot": dot, "state": state, "toggle": toggle, "role": role_label, "auto": auto,
+                                     "open": open_btn,
                                      "all": [w for w in (line, dot, names, state, actions) if w is not None]}
             if svc == "ollama":
                 self.runner_slots = [self._runner_slot(card, row + 1 + k, k) for k in range(OLLAMA_SLOTS)]
@@ -1080,10 +1105,153 @@ class TrayApp:
             w.grid_remove()
         return names, name, detail, state, unload
 
+    def _build_claude(self, body) -> None:
+        """Claude's own keys for the gateway and the agent tools: whether the services accept them, one button that
+        allows or blocks them at once (no restart: the services read the switch file at the next request), and what
+        the switch cannot stop."""
+        t = self.t
+        card = self._card(body, "Claude", row=1, column=0, pady=(GAP_L, 0))
+        card.columnconfigure(1, weight=1)
+        self.claude_dot = tk.Label(card, text="●", font=(FONT, 12), bg=t["card"], fg=t["muted"])
+        self.claude_dot.grid(row=1, column=0, sticky="n", padx=(0, GAP_S))
+        names = ttk.Frame(card, style="Card.TFrame")
+        names.grid(row=1, column=1, sticky="nwe")
+        self.claude_state = ttk.Label(names, text="", style="Card.Name.TLabel")
+        self.claude_state.pack(anchor="w")
+        self.claude_detail = ttk.Label(names, text="", style="Card.Muted.TLabel", wraplength=540, justify="left")
+        self.claude_detail.pack(anchor="w")
+        actions = ttk.Frame(card, style="Card.TFrame")
+        actions.grid(row=1, column=2, sticky="ne", padx=(GAP_S, 0))
+        self.claude_btn = ttk.Button(actions, text="Block Claude", width=BTN_A, command=self.toggle_claude)
+        self.claude_btn.pack(side="top", fill="x", pady=(0, GAP_XS))
+        self.claude_keys_btn = ttk.Button(actions, text="Use own keys", width=BTN_A, command=self.connect_claude)
+        p = self.profile["ports"]
+        ttk.Label(card, text=(
+            "What the switch cannot stop: every program on this PC can reach every local port, and Claude Code runs "
+            "commands as you, so it could read the stack's own keys in .env and use them, or turn this switch back "
+            f"on. Ollama (port {p['ollama']}) and ComfyUI (port {p['comfyui']}) take no key at all."),
+            style="Card.Muted.TLabel", wraplength=640, justify="left").grid(
+            row=2, column=0, columnspan=3, sticky="w", pady=(GAP_S, 0))
+        self._render_claude()
+        self.check_claude()
+
+    def check_claude(self) -> None:
+        """Read which of Claude Code's settings files hold which keys (git and file reads, so off the Tk thread)."""
+        def run() -> None:
+            try:
+                found = claude_access.status(self.profile)
+            except Exception as e:  # noqa: BLE001 - shown on the card, never fatal
+                found = {"error": str(e)}
+            self.claude_info = found
+            self.ui_queue.put(self._render_claude)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _render_claude(self) -> None:
+        if not self._window_built() or not getattr(self, "claude_state", None):
+            return
+        t, found = self.t, getattr(self, "claude_info", None) or {}
+        on = claude_access.enabled(self.profile)
+        note = getattr(self, "claude_note", "")
+        p = self.profile["ports"]
+        self.claude_dot.configure(fg=t["good"] if on else t["muted"])
+        self.claude_state.configure(text="Claude can use the stack" if on else "Claude is blocked")
+        lines = [f"The gateway (port {p['litellm']}) and the agent tools (port {p['orchestrator']}) "
+                 + ("accept Claude Code's own keys." if on else "refuse Claude Code's own keys.")]
+        fix = False
+        if found.get("error"):
+            lines.append(f"Could not check Claude Code's settings: {found['error']}")
+        elif found.get("stack"):
+            n = len(found["stack"])
+            lines.append(f"Claude Code still has the stack's own keys in {n} settings file{'s' if n > 1 else ''}, so "
+                         "the switch does not cover it there: Use own keys swaps them for Claude's.")
+            fix = True
+        elif found and not found.get("keys"):
+            lines.append("Claude Code has no keys of its own yet: Use own keys makes them.")
+            fix = True
+        if note:
+            lines.append(note)
+        self.claude_detail.configure(text="\n".join(lines))
+        working = bool(self.busy or getattr(self, "claude_working", False))
+        self.claude_btn.configure(text="Block Claude" if on else "Allow Claude", state="disabled" if working else "normal")
+        if fix:
+            self.claude_keys_btn.configure(state="disabled" if working else "normal")
+            self.claude_keys_btn.pack(side="top", fill="x")
+        else:
+            self.claude_keys_btn.pack_forget()
+
+    def toggle_claude(self) -> None:
+        """Allow or block Claude's keys: saved in the machine profile, and in the switch file the gateway and the agent
+        tools read at the next request."""
+        if self.busy or getattr(self, "claude_working", False):
+            return
+        want = not claude_access.enabled(self.profile)
+        sid = "claude_access.enabled"
+
+        def run() -> None:
+            try:
+                self.profile = cfg.apply(self.profile, {sid: want}, log=lambda m: print(f"[tray] claude: {m}"))
+                self.claude_note = "" if want else f"Blocked at {datetime.now():%H:%M}."
+            except Exception as e:  # noqa: BLE001 - shown on the card
+                self.claude_note = f"Could not change it: {e}"
+            finally:
+                self.claude_working = False
+
+                def ui() -> None:
+                    if sid in getattr(self, "setting_vars", {}):   # the Settings tab's box follows; other edits stay
+                        self.setting_vars[sid].set(claude_access.enabled(self.profile))
+                        self._settings_dirty()
+                    self._render_claude()
+
+                self.ui_queue.put(ui)
+
+        self.claude_working = True
+        self.claude_note = "Blocking Claude..." if not want else "Allowing Claude..."
+        self._render_claude()
+        threading.Thread(target=run, daemon=True).start()
+
+    def connect_claude(self) -> None:
+        """Give Claude Code its own keys (in .env if missing, and in its settings files instead of the stack's). New
+        keys reach the gateway and the agent tools when they start, so the ones running are restarted."""
+        if self.busy or getattr(self, "claude_working", False):
+            return
+
+        def run() -> None:
+            try:
+                had = claude_access.status(self.profile)["keys"]
+                results = claude_access.connect()
+                bad = [f"{path.name} in {path.parent.parent}: {r}" for path, r in results if r.startswith("failed")]
+                done = sum(r == "updated" for _, r in results)
+                restarted = []
+                if not had:
+                    running = {r["service"] for r in services.status(self.profile) if r["healthy"] and r["pid"]}
+                    for svc in ("litellm", "orchestrator"):
+                        if svc in running and svc in self.managed:
+                            services.stop(self.profile, [svc])
+                            services.start(self.profile, [svc])
+                            restarted.append(LABELS.get(svc, svc))
+                parts = bad or [f"Claude's own keys are in {done} settings file{'s' if done != 1 else ''}; Claude Code "
+                                "sessions use them once they start again."]
+                if restarted:
+                    parts.append(f"Restarted {' and '.join(restarted)} so "
+                                 f"{'it knows' if len(restarted) == 1 else 'they know'} the new keys.")
+                self.claude_note = " ".join(parts)
+            except Exception as e:  # noqa: BLE001 - shown on the card
+                self.claude_note = f"Could not give Claude Code its keys: {e}"
+            finally:
+                self.claude_working = False
+                self.check_claude()
+                self.refresh_soon()
+
+        self.claude_working = True
+        self.claude_note = "Giving Claude Code its own keys..."
+        self._render_claude()
+        threading.Thread(target=run, daemon=True).start()
+
     def _build_gpu(self, body) -> None:
         """One card for the GPU: every model loaded (Ollama, Whisper, ComfyUI), and the switch that hands the card to
         chat or to media (plan G1)."""
-        models = self._card(body, "GPU: loaded models", row=1, column=0, pady=(GAP_L, 0))
+        models = self._card(body, "GPU: loaded models", row=2, column=0, pady=(GAP_L, 0))
         models.columnconfigure(0, weight=1)
         self.loaded_frame = ttk.Frame(models, style="Card.TFrame")
         self.loaded_frame.grid(row=1, column=0, columnspan=2, sticky="we")
@@ -1100,7 +1268,7 @@ class TrayApp:
         """The installer's features: installed, on or off, linked to the stack, what each takes on this PC, and an
         Install, Repair or Remove button that runs the setup worker for that feature alone. Under Local models, every
         model in the installer's catalog (and any other Ollama has), with Download or Remove."""
-        card = self._card(body, "Features", row=2, column=0, pady=(GAP_L, 0))
+        card = self._card(body, "Features", row=3, column=0, pady=(GAP_L, 0))
         card.columnconfigure(1, weight=1)
         self.features_card = card
         self.feature_widgets: dict[str, dict] = {}
@@ -1152,7 +1320,7 @@ class TrayApp:
         """Storage: everything the stack keeps on disk, as a thin bar split into models, programs and data, a total
         per drive, and the breakdown below (stacklib/storage.py). Measured in a thread, on opening and on Refresh."""
         t = self.t
-        card = self._card(body, None, row=3, column=0, pady=(GAP_L, 0))
+        card = self._card(body, None, row=4, column=0, pady=(GAP_L, 0))
         card.columnconfigure(0, weight=1)
         head = ttk.Frame(card, style="Card.TFrame")
         head.grid(row=0, column=0, sticky="we")
@@ -1229,6 +1397,32 @@ class TrayApp:
         if any(r["state"] == "starting" for r in self.rows.values()):
             self._tick_soon()
 
+    def _render_autostart(self, svc: str, auto) -> None:
+        """A row's "Start with the tray" box: shown where the tray starts the module (on in Settings, and not read
+        aloud running inside voice typing), and following the profile (Settings' Apply reloads it)."""
+        if auto is None:
+            return
+        box, var = auto
+        if svc in self.managed and not self._kokoro_in_app(svc):
+            if var.get() != services.starts_with_tray(self.profile, svc):
+                var.set(services.starts_with_tray(self.profile, svc))
+            if not box.winfo_manager():
+                box.pack(anchor="w", pady=(GAP_XS, 0))
+        elif box.winfo_manager():
+            box.pack_forget()
+
+    def set_autostart(self, svc: str, var: tk.BooleanVar) -> None:
+        """Save one row's "Start with the tray" tick. It changes what the next tray start does, not what runs now."""
+        on = bool(var.get())
+        try:
+            services.set_autostart(self.profile, svc, on)
+            print(f"[tray] {svc}: start with the tray {'on' if on else 'off'}")
+        except (OSError, ValueError) as e:
+            var.set(not on)
+            print(f"[tray] could not save autostart.{svc}: {e}")
+            messagebox.showerror("Agent Stack", f"Could not save the choice for {LABELS.get(svc, svc)}: {e}",
+                                 parent=self.window)
+
     def _render_services(self) -> None:
         """Service rows, the status pill and Start all / Stop all, from cached state only (no I/O): runs on every
         click and once a second while something is starting or stopping."""
@@ -1238,6 +1432,7 @@ class TrayApp:
         up = 0
         for svc, w in self.row_widgets.items():
             dot, state, toggle = w["dot"], w["state"], w["toggle"]
+            self._render_autostart(svc, w.get("auto"))
             if self._kokoro_in_app(svc):
                 level, text, _role = features.read_aloud_row(self.profile, self.dictation_health,
                                                              self.feature_status.get("read_aloud"))
@@ -1439,6 +1634,25 @@ class TrayApp:
             return repair, "Remove"
         return False, "Install"
 
+    def _check_word(self, fid: str, s) -> str:
+        """The last system check's verdict on a feature, for its load line: whether to add it (for one that is not
+        installed) and a warning on one that is but is not recommended here. Read again when the report changes."""
+        try:
+            mtime = syscheck.CHECK_FILE.stat().st_mtime
+        except OSError:
+            return ""
+        if mtime != self.check_mtime:
+            self.check_mtime, self.check_report = mtime, syscheck.load(max_age_s=30 * 86400)
+        v = self.check_report.verdict(fid) if self.check_report else None
+        if v is None or features.BY_ID[fid].required:
+            return ""
+        installed = bool(s and s.installed)
+        if v.level == "not_recommended":
+            return "  ·  not recommended here"
+        if v.level == "unavailable":
+            return "  ·  not available here"
+        return "  ·  recommended here" if v.level == "recommended" and not installed else ""
+
     def _render_features(self) -> None:
         """The Features card, from the last feature check (once a minute), the setup worker's state and OpenClaw's Use
         gateway state."""
@@ -1450,7 +1664,8 @@ class TrayApp:
         for fid, w in self.feature_widgets.items():
             f, s, e = features.BY_ID[fid], status.get(fid), self.feature_est.get(fid)
             if e:
-                w["load"].configure(text=("Required  ·  " if f.required else "") + features.brief(e))
+                w["load"].configure(text=("Required  ·  " if f.required else "") + features.brief(e)
+                                    + self._check_word(fid, s))
             listed = f.offered or (s is not None and features.present(fid, status)) or bool(self._feature_busy(fid))
             for widget in w["block"]:   # a feature no longer offered shows only while something of it is here
                 widget.grid() if listed else widget.grid_remove()
@@ -1677,8 +1892,7 @@ class TrayApp:
             self._ask_remove(fid)
             return
         f = features.BY_ID[fid]
-        needs_folder = any(features.BY_ID[x].needs_media for x in features.with_requirements({fid})) \
-            and not (self.profile.get("media") or {}).get("root")
+        needs_folder = bool(install.folder_missing(self.profile, fid))   # a media folder, or photo search's index
         if needs_folder or (fid == "models" and s and s.state == "Not installed"):
             self.installer_note = (f"{f.short[0].upper()}{f.short[1:]} needs a folder (or a program) the installer "
                                    "asks for: opening it.")
@@ -2341,6 +2555,220 @@ class TrayApp:
         bx0, by0, bx1, by1 = c.bbox(item)
         bg = c.create_rectangle(bx0 - 8, by0 - 5, bx1 + 8, by1 + 5, fill=t["card"], outline=t["border"], tags="tip")
         c.tag_lower(bg, item)
+
+    # ---------- Photos tab ----------
+    def _build_photos(self, tab: ttk.Frame) -> None:
+        """Photo search: its state, the index controls, and the folders to index. The folder list is personal, so it
+        is kept in the private index folder (photo_search.data_dir), never in machines/<HOST>.yaml."""
+        self.tabs.add(tab, text="Photos")
+        tab.columnconfigure(0, weight=1)
+        t = self.t
+        self.photo_job = None
+        self.photo_status = None
+        card = self._card(tab, "Photo search", row=0, column=0)
+        card.columnconfigure(0, weight=1)
+        self.photo_state = ttk.Label(card, text="Checking...", style="Card.Sub.TLabel", wraplength=780, justify="left")
+        self.photo_state.grid(row=1, column=0, sticky="w")
+        self.photo_bar = ttk.Progressbar(card, mode="determinate", maximum=100)
+        self.photo_bar.grid(row=2, column=0, sticky="we", pady=(8, 0))
+        self.photo_bar.grid_remove()
+        btns = ttk.Frame(card, style="Card.TFrame")
+        btns.grid(row=3, column=0, sticky="w", pady=(10, 0))
+        self.photo_buttons = [
+            ttk.Button(btns, text="Index now", command=lambda: self._photo_action("scan")),
+            ttk.Button(btns, text="Pause", command=self._photo_pause_toggle),
+            ttk.Button(btns, text="Retry failed", command=lambda: self._photo_action("retry")),
+        ]
+        for b in self.photo_buttons:
+            b.pack(side="left", padx=(0, 6))
+        ttk.Button(btns, text="Open Photo search", style="Accent.TButton", command=self._open_photo_search).pack(side="left", padx=(6, 6))
+        ttk.Button(btns, text="Error log", command=self._open_photo_errors).pack(side="left")
+        # The self-test needs only the installed program: it indexes generated pictures in a throwaway index, never
+        # the owner's photos, and does not need the service to run.
+        self.photo_selftest_busy = False
+        self.photo_selftest_btn = ttk.Button(btns, text="Run self-test", command=self._photo_selftest)
+        self.photo_selftest_btn.pack(side="left", padx=(6, 0))
+        self.photo_msg = ttk.Label(card, text="", style="Card.Muted.TLabel", wraplength=780, justify="left")
+        self.photo_msg.grid(row=4, column=0, sticky="w", pady=(8, 0))
+        ttk.Label(card, text="Only Open WebUI's Photo search model can search these photos. Claude and other tools have "
+                  "no access; results in chats are thumbnails with links that expire after a day.",
+                  style="Card.Muted.TLabel", wraplength=780, justify="left").grid(row=5, column=0, sticky="w", pady=(6, 0))
+
+        box = self._card(tab, "Folders to index", row=1, column=0, pady=(12, 0))
+        box.columnconfigure(0, weight=1)
+        ttk.Label(box, text="Photo search indexes these folders and everything below them. A drive that is unplugged keeps "
+                  "its photos in the index and is skipped until it is back.", style="Card.Muted.TLabel",
+                  wraplength=780, justify="left").grid(row=1, column=0, columnspan=2, sticky="w", pady=(0, 6))
+        self.folder_list = tk.Listbox(box, height=6, activestyle="none", bg=t["card"], fg=t["ink"], selectbackground=t["select"],
+                                      selectforeground=t["ink"], highlightthickness=1, highlightbackground=t["border"],
+                                      highlightcolor=t["accent"], relief="flat", font=(FONT, 10), exportselection=False)
+        self.folder_list.grid(row=2, column=0, sticky="nsew")
+        side = ttk.Frame(box, style="Card.TFrame")
+        side.grid(row=2, column=1, sticky="n", padx=(8, 0))
+        ttk.Button(side, text="Add folder...", command=self._add_photo_folder).pack(fill="x")
+        ttk.Button(side, text="Remove", command=self._remove_photo_folder).pack(fill="x", pady=(6, 0))
+        ttk.Label(box, text="Skip folders: one per line, a folder name (Screenshots) or a full path", style="Card.TLabel").grid(
+            row=3, column=0, columnspan=2, sticky="w", pady=(10, 2))
+        self.exclude_text = tk.Text(box, height=3, bg=t["card"], fg=t["ink"], insertbackground=t["ink"], relief="flat",
+                                    highlightthickness=1, highlightbackground=t["border"], highlightcolor=t["accent"], font=(FONT, 10))
+        self.exclude_text.grid(row=4, column=0, sticky="we")
+        bar = ttk.Frame(box, style="Card.TFrame")
+        bar.grid(row=5, column=0, columnspan=2, sticky="we", pady=(10, 0))
+        bar.columnconfigure(0, weight=1)
+        self.folder_msg = ttk.Label(bar, text="", style="Card.Muted.TLabel", wraplength=600, justify="left")
+        self.folder_msg.grid(row=0, column=0, sticky="w")
+        self.folder_save = ttk.Button(bar, text="Save folders", style="Accent.TButton", command=self._save_photo_folders)
+        self.folder_save.grid(row=0, column=1, sticky="e")
+        self._load_photo_folders()
+
+    def _load_photo_folders(self) -> None:
+        try:
+            roots, exclude = photos.read_folders(self.profile)
+        except Exception as e:  # noqa: BLE001 - a missing index drive must not break the window
+            roots, exclude = [], []
+            self.folder_msg.configure(text=f"Could not read the folder list: {e}")
+        self.folder_list.delete(0, "end")
+        for r in roots:
+            self.folder_list.insert("end", r)
+        self.exclude_text.delete("1.0", "end")
+        self.exclude_text.insert("1.0", "\n".join(exclude))
+        if not photos.data_dir(self.profile):
+            self.folder_save.configure(state="disabled")
+            self.folder_msg.configure(text="Set photo_search.data_dir in the machine profile first (a folder outside the agent folders).")
+
+    def _add_photo_folder(self) -> None:
+        path = filedialog.askdirectory(parent=self.window, title="Choose a folder of photos to index", mustexist=True)
+        if path:
+            path = os.path.normpath(path)
+            if path not in self.folder_list.get(0, "end"):
+                self.folder_list.insert("end", path)
+            self.folder_msg.configure(text="Not saved yet.")
+
+    def _remove_photo_folder(self) -> None:
+        for i in reversed(self.folder_list.curselection()):
+            self.folder_list.delete(i)
+        self.folder_msg.configure(text="Not saved yet.")
+
+    def _save_photo_folders(self) -> None:
+        roots = list(self.folder_list.get(0, "end"))
+        exclude = [x.strip() for x in self.exclude_text.get("1.0", "end").splitlines() if x.strip()]
+        self.folder_save.configure(state="disabled")
+        self.folder_msg.configure(text="Saving...")
+
+        def run() -> None:
+            try:
+                photos.write_folders(self.profile, roots, exclude)
+                msg = f"Saved {len(roots)} folder{'s' if len(roots) != 1 else ''}; photo search scans them now."
+            except Exception as e:  # noqa: BLE001 - shown under the list
+                msg = f"Not saved: {e}"
+            self.ui_queue.put(lambda: (self.folder_msg.configure(text=msg), self.folder_save.configure(state="normal")))
+            self.ui_queue.put(self._poll_photos)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _photos_visible(self) -> bool:
+        return self._window_built() and self.window.state() != "withdrawn" and self.tabs.index("current") == PHOTOS_TAB
+
+    def _poll_photos(self) -> None:
+        """Ask the service for its state while the Photos tab is on screen (off the Tk thread)."""
+        if getattr(self, "photo_job", None):
+            self.root.after_cancel(self.photo_job)
+            self.photo_job = None
+        if not self._photos_visible():
+            return
+
+        def fetch() -> None:
+            st = photos.status(self.profile) if photos.enabled(self.profile) and photos.installed(self.profile) else None
+            self.ui_queue.put(lambda: self._render_photos(st))
+
+        threading.Thread(target=fetch, daemon=True).start()
+        self.photo_job = self.root.after(PHOTO_SECONDS * 1000, self._poll_photos)
+
+    def _render_photos(self, st) -> None:
+        if not self._window_built():
+            return
+        self.photo_status = st
+        p = self.profile
+        if not photos.installed(p):
+            text = ("Not installed. Tick Photo search in the installer (Add features...); it downloads about 8 GB and "
+                    "asks for a folder for the private index.")
+        elif not photos.enabled(p):
+            text = "Off. Switch it on in Settings (Photo search)."
+        elif st is None:
+            text = "Not running. Start Photo search on the Overview tab."
+        else:
+            text = photos.summary(st)
+        self.photo_state.configure(text=text)
+        ix = (st or {}).get("indexing") or {}
+        if ix.get("state") == "indexing" and ix.get("total"):
+            self.photo_bar.configure(value=100 * ix.get("done", 0) / max(1, ix["total"]))
+            self.photo_bar.grid()
+        else:
+            self.photo_bar.grid_remove()
+        for b in self.photo_buttons:
+            b.configure(state="normal" if st is not None else "disabled")
+        self.photo_buttons[1].configure(text="Resume" if ix.get("paused") else "Pause")
+        self.photo_selftest_btn.configure(state="normal" if photos.installed(p) and not self.photo_selftest_busy
+                                          else "disabled")
+
+    def _photo_selftest(self) -> None:
+        """Run `photos selftest` off the Tk thread (about half a minute on the GPU, longer on the CPU) and say how it went
+        under the buttons; each check's result goes to the tray log."""
+        if self.photo_selftest_busy:
+            return
+        self.photo_selftest_busy = True
+        self.photo_selftest_btn.configure(state="disabled")
+        self.photo_msg.configure(text="Self-test running on generated pictures (the first run loads the models)...")
+
+        def run() -> None:
+            try:
+                report = photos.selftest(self.profile)
+                checks = report.get("checks") or []
+                for c in checks:
+                    print(f"[tray] photo self-test: {'PASS' if c['ok'] else 'FAIL'} {c['name']}: {c.get('detail', '')}")
+                passed = sum(1 for c in checks if c["ok"])
+                failed = [c["name"] for c in checks if not c["ok"]]
+                speed = (report.get("timings") or {}).get("photos_per_s")
+                text = (f"Self-test: {passed} of {len(checks)} checks passed"
+                        + (f" on {report.get('device')}" if report.get("device") else "")
+                        + (f", {speed} photos/s" if speed else "") + "."
+                        + (f" Failed: {'; '.join(failed)}. Details in the tray log." if failed else ""))
+            except Exception as e:  # noqa: BLE001 - shown under the buttons; the trace goes to the tray log
+                traceback.print_exc()
+                text = f"Self-test could not run: {e}"
+
+            def done() -> None:
+                self.photo_selftest_busy = False
+                self.photo_msg.configure(text=text)
+                self._render_photos(self.photo_status)
+
+            self.ui_queue.put(done)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _photo_action(self, action: str) -> None:
+        self.photo_msg.configure(text="...")
+
+        def run() -> None:
+            ok, msg = photos.control(self.profile, action)
+            text = (msg[:1].upper() + msg[1:] + ".") if ok else f"Failed: {msg}"
+            self.ui_queue.put(lambda: self.photo_msg.configure(text=text))
+            self.ui_queue.put(self._poll_photos)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _photo_pause_toggle(self) -> None:
+        paused = ((self.photo_status or {}).get("indexing") or {}).get("paused")
+        self._photo_action("resume" if paused else "pause")
+
+    def _open_photo_search(self) -> None:
+        webbrowser.open(f"http://127.0.0.1:{self.profile['ports']['open_webui']}/?models={photos.PIPE_ID}")
+
+    def _open_photo_errors(self) -> None:
+        d = photos.data_dir(self.profile)
+        if d:
+            log = d / "logs" / "index-errors.log"
+            self.open_path(log if log.exists() else d)
 
     # ---------- Settings tab ----------
     def _build_settings(self, tab: ttk.Frame) -> None:

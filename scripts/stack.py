@@ -16,11 +16,15 @@ Commands
                 on this PC, then what the installed ones take together (--details for the reasoning)
   setup         profile + .env secrets + Ollama env + uv tools + build + settings.local.json (+ pull core models unless --no-pull)
   disks         measure each drive's read/write speed and say which drive should hold models, tools and caches
+  check         check this PC (GPU, processor, memory, drives, Windows, microphone, languages) and say which models
+                and features are recommended on it, which work and which are not recommended (--no-drives, --json)
   pull          pull the profile's models (--all includes the reviewer)
   up/down/status  manage native services: phoenix, litellm, orchestrator, open_webui
   bench         measure tok/s and GPU/CPU split for the primary (or --model) via Ollama
   smoke         end-to-end checks through LiteLLM and the orchestrator MCP
   claude-env    print the env for Claude Code profile B (--shell powershell|bash)
+  claude-access whether Claude may use the stack with its own keys: status | on | off | connect (give Claude Code in
+                this checkout and its worktrees its own keys instead of the stack's)
   why-routed    show recent gateway routing decisions
   retro         run scripts/retro.py (arguments pass through)
   skills-sync   copy new or changed personal skills into skills/ (--dry-run; rules in skills/sync.yaml)
@@ -33,6 +37,9 @@ Commands
                 check | transcribe FILE.wav (the live pipeline on a recording, with the cleanup)
   read-aloud    read selected text aloud (optional, in the voice typing app): install | off | voices |
                 speak "TEXT" [--voice V --speed S --out F.wav] | read | stop
+  photos        private photo search for Open WebUI: install [--index FOLDER] | provision | status | index [--rebuild] |
+                pause | resume | retry | selftest. No search command: only Open WebUI's Photo search model can search,
+                and the folders to index are chosen in the tray (they are personal paths)
 """
 from __future__ import annotations
 
@@ -150,6 +157,13 @@ def cmd_deploy(a):
     except (ValueError, RuntimeError) as e:
         die(str(e))
     info(f"app ready in {app}")
+    from stacklib import claude_access
+
+    try:   # Claude Code here (and in this checkout's worktrees) uses Claude's own keys, which the tray can switch off
+        for path, result in claude_access.connect(env_file=app / ".env"):
+            (warn if result.startswith("failed") else info)(f"Claude Code's settings {path}: {result}")
+    except Exception as e:  # noqa: BLE001 - the install goes on; `stack.py claude-access connect` can redo this
+        warn(f"could not give Claude Code its own keys: {e}")
     if getattr(a, "launch", False):
         deploy.run_in_app(app, ["scripts/installer.py"], detached=True, env={"AGENT_STACK_HIDE_CONSOLE": "1"})
         info("the installer window opens from the app folder")
@@ -245,6 +259,10 @@ def install_in_terminal():
 
     from stacklib import install
 
+    def ask_yes(q, default=True):
+        ans = input(f"{q} [{'Y/n' if default else 'y/N'}]: ").strip().lower()
+        return default if not ans else ans.startswith("y")
+
     if not install.worker_running():
         prof.write_profile()
         p = prof.resolve_profile()
@@ -257,6 +275,14 @@ def install_in_terminal():
             # In the app the owner already answered when the source was copied (cmd_deploy).
             if not deploy.is_app() and not input("Install this older version anyway? [y/N]: ").strip().lower().startswith("y"):
                 return
+        from stacklib import syscheck
+
+        check = syscheck.load(max_age_s=syscheck.REUSE_S)
+        if check is None and ask_yes("Check this PC first (GPU, memory, drive speeds: a 256 MB test file per drive)?"):
+            check = syscheck.run(p, lambda text, *_: info(f"  {text}") if text != "done" else None)
+        if check is not None:
+            for line in syscheck.lines(check, p):
+                info(line)
         chosen = ask_features(d)
         if chosen is None:
             return
@@ -271,10 +297,6 @@ def install_in_terminal():
                 info(f"  {chk.message}")
                 if chk.ok:
                     return ans
-
-        def ask_yes(q, default=True):
-            ans = input(f"{q} [{'Y/n' if default else 'y/N'}]: ").strip().lower()
-            return default if not ans else ans.startswith("y")
 
         est, status = d["estimates"], d["features"]
         pull = ask_yes(f"Download models now ({', '.join(d['models'])}, about {d['models_gb']:.1f} GB)?")
@@ -292,6 +314,17 @@ def install_in_terminal():
             media_root = ask_dir("Media folder (ComfyUI, Whisper and their models; agent sessions and media tools may "
                                  "use only this folder)", d["media_root"],
                                  lambda ans: install.media_need_gb(chosen, est, status, install.media_moved(p, ans)))
+        photo_index = ""
+        if "photos" in install.chosen_with_required(chosen):
+            while True:
+                ans = input(f"Private photo index folder (thumbnails and search data; outside the media folder and every "
+                            f"agent folder) [{d['photo_index']}]: ").strip().strip('"') or d["photo_index"]
+                problem = install.photo_index_problem(p, ans, media_root)
+                chk = install.check_dir(ans, install.PHOTO_INDEX_GB)
+                info(f"  {problem or chk.message}")
+                if not problem and chk.ok:
+                    photo_index = ans
+                    break
         plan = install.Plan(model_store=store, tool_dir=tool_dir, move_models_from=move,
                             install_ollama=d["ollama_missing"] and ask_yes("Ollama is not installed. Install it with winget?"),
                             pull=pull,
@@ -302,7 +335,7 @@ def install_in_terminal():
                             start_stack=ask_yes("Start the stack when setup finishes?"),
                             **install.feature_plan(chosen, d["features"]))
         install.save_paths(p, store)
-        install.save_features(p, chosen, media_root, d["features"])
+        install.save_features(p, chosen, media_root, d["features"], photo_index=photo_index)
         install.spawn_worker(plan)
         info(f"setup runs in the background (log: {install.LOG_FILE.relative_to(REPO)}). Ctrl+C stops watching, not setup.")
     seen: dict[str, str] = {}
@@ -362,6 +395,28 @@ def cmd_disks(a):
         info(f"no slow drives; models in {store}")
     for line in disks.winsat_howto(speeds):
         info(line)
+
+
+def cmd_check(a):
+    """Check this PC and say which models and features are recommended on it (stacklib/syscheck.py); the installer's
+    first page and setup's Check this PC step show the same."""
+    from dataclasses import asdict
+
+    from stacklib import disks, syscheck
+
+    p = prof.resolve_profile()
+    if not a.no_drives and not a.json:
+        info("checking this PC" + ("" if disks.is_admin() else "; each drive is timed with a 256 MB test file "
+                                                                  "(winsat needs administrator rights)"))
+    say = (lambda text, *_: None) if a.json else (lambda text, *_: info(f"  {text}") if text != "done" else None)
+    r = syscheck.run(p, say, drives=not a.no_drives)
+    if a.json:
+        print(json.dumps(asdict(r), indent=1))
+        return
+    for line in syscheck.lines(r, p):
+        info(line)
+    info(f"Checked in {r.seconds:.0f} s; the installer and the tray read the report from "
+         f"{syscheck.CHECK_FILE.relative_to(REPO)}.")
 
 
 def cmd_openclaw(a):
@@ -451,9 +506,11 @@ def cmd_bench(a):
 
 def cmd_smoke(a):
     p = prof.resolve_profile()
-    res = smoke.run_media(p) if a.media_only else smoke.run(p, dept=a.dept, skip_mcp=a.skip_mcp)
+    res = smoke.run_media(p) if a.media_only else smoke.run_photos(p) if a.photos_only else smoke.run(p, dept=a.dept, skip_mcp=a.skip_mcp)
     if a.media and not a.media_only:
         res += smoke.run_media(p)
+    if a.photos and not a.photos_only:
+        res += smoke.run_photos(p)
     failed = [r for r in res if not r["ok"]]
     info(f"smoke: {len(res) - len(failed)}/{len(res)} passed")
     raise SystemExit(1 if failed else 0)
@@ -463,6 +520,38 @@ def cmd_claude_env(a):
     p = prof.resolve_profile()
     claude_env.write_local_profile_settings(p)
     print(claude_env.render(claude_env.local_profile_env(p), a.shell))
+
+
+def cmd_claude_access(a):
+    """Claude's own keys and the switch that lets Claude use the gateway and the agent tools (stacklib/claude_access.py)."""
+    from stacklib import claude_access, deploy
+    from stacklib import settings as cfg
+
+    app = None if a.here or deploy.is_app() else deploy.installed_app()
+    if app and a.action in ("status", "on", "off"):
+        # The installed app runs the services, keeps the profile and the switch file.
+        info(f"claude-access: using the installed app in {app} (--here acts on this checkout's own stack)")
+        raise SystemExit(deploy.run_in_app(app, ["claude-access", a.action]))
+    p = prof.resolve_profile()
+    if a.action in ("on", "off"):
+        cfg.apply(p, {"claude_access.enabled": a.action == "on"}, log=info)
+        p = prof.resolve_profile(p["name"])
+    if a.action == "connect":
+        before = claude_access.status(p)["keys"]
+        for path, result in claude_access.connect():
+            (warn if result.startswith("failed") else info)(f"{path}: {result}")
+        info("Claude Code sessions pick up the new keys when they start again.")
+        if not before:
+            info("The gateway and the agent tools learn Claude's new keys when they start again (tray: Stop and Start).")
+    st = claude_access.status(p)
+    ports = p["ports"]
+    info(f"Claude may use the stack: {'yes' if st['enabled'] else 'no'} (gateway port {ports['litellm']}, agent tools "
+         f"port {ports['orchestrator']}; switch file {claude_access.switch_path(p)})")
+    info(f"Claude's own keys in {claude_access.stack_env_file()}: {'set' if st['keys'] else 'missing (connect adds them)'}")
+    info(f"Claude Code settings with Claude's own keys: {len(st['claude'])} of {st['checkouts']} checkout(s)")
+    for path in st["stack"]:
+        warn(f"{path} still gives Claude Code the stack's own keys; `stack.py claude-access connect` replaces them")
+    info("Not covered: a program that reads the stack's own keys from .env, and Ollama and ComfyUI, which take no key.")
 
 
 def cmd_why_routed(a):
@@ -591,6 +680,60 @@ def cmd_media(a):
         info(media.gpu_mode(p, a.mode))
 
 
+def cmd_photos(a):
+    """Photo search (stacklib/photos.py). There is no search action: only Open WebUI's Photo search model searches."""
+    from stacklib import deploy, paths, photos
+
+    app = None if a.here or deploy.is_app() else deploy.installed_app()
+    if app:   # the installed app runs the service and keeps the profile, the keys and the index's settings
+        if not (app / "photosearch").is_dir():
+            die(f"the installed app in {app} has no photo search yet: run install.cmd from this checkout to update it "
+                "(or pass --here to act on this checkout's own stack)")
+        info(f"photos: using the installed app in {app} (--here acts on this checkout's own stack)")
+        flags = [*(["--index", a.index] if a.index else []), *(["--rebuild"] if a.rebuild else []),
+                 *(["--device", a.device] if a.device else [])]
+        raise SystemExit(deploy.run_in_app(app, ["photos", a.action, *flags]))
+    p = prof.resolve_profile()
+    if a.action == "install":
+        m = p.get("media") or {}
+        if not m.get("root"):
+            die("photo search installs below the media folder (media.root): choose one in the installer first")
+        folder = a.index or str(photos.data_dir(p) or "")
+        problem = paths.private_index_problem(p, folder, (m.get("root") or "", m.get("hf_home") or ""))
+        if problem:
+            die(f"{problem} Pass --index FOLDER (for example D:\\photo-index), or tick Photo search in the installer.")
+        if folder != str(photos.data_dir(p) or "") or not photos.enabled(p):
+            path = photos.save_settings(p, folder)
+            info(f"photo search switched on in {path.name}, with its private index in {folder}")
+            p = prof.resolve_profile(p["name"])
+        errors, _ = paths.check(p)
+        if errors:
+            die("path guard: " + "; ".join(errors))
+        info(photos.install(p, lambda d=None, f=None: info(d) if d else None))
+        info(photos.provision_pipe(p))
+        info("next: start Photo search in the tray (or `stack.py up photo_search`), then choose the folders to index on "
+             "its Photos tab")
+        return
+    if a.action == "provision":
+        info(photos.provision_pipe(p))
+        return
+    if a.action == "selftest":
+        report = photos.selftest(p, a.device)
+        for c in report.get("checks", []):
+            info(f"{'PASS' if c['ok'] else 'FAIL'}  {c['name']}  {c.get('detail', '')}")
+        if report.get("timings"):
+            info(f"timings: {json.dumps(report['timings'])} on {report.get('device')}")
+        raise SystemExit(0 if report.get("ok") else 1)
+    if a.action == "status":
+        info(photos.info_line(p))
+        info(photos.summary(photos.status(p)))
+        return
+    action = "rebuild" if a.action == "index" and a.rebuild else {"index": "scan"}.get(a.action, a.action)
+    ok, msg = photos.control(p, action)
+    (info if ok else warn)(msg)
+    raise SystemExit(0 if ok else 1)
+
+
 def cmd_dictate(a):
     import os
 
@@ -637,7 +780,8 @@ def cmd_dictate(a):
             die("transcribe needs a WAV file")
         argv.append(str(Path(a.file).resolve()))
         argv += [x for opt, val in (("--style", a.style), ("--mode", a.mode), ("--language", a.language),
-                                    ("--device", a.device), ("--vocabulary", a.vocabulary)) if val for x in (opt, val)]
+                                    ("--device", a.device), ("--vocabulary", a.vocabulary), ("--model", a.model))
+                 if val for x in (opt, val)]
     raise SystemExit(subprocess.run(argv, cwd=REPO, env=env).returncode)
 
 
@@ -776,6 +920,10 @@ def main(argv=None):
     s = sub.add_parser("features", help="each feature: required or optional, installed or not, and its load on this PC")
     s.add_argument("--details", action="store_true", help="also print what each feature does and where its figures come from")
     s.set_defaults(f=cmd_features)
+    s = sub.add_parser("check", help="check this PC and say which models and features are recommended on it")
+    s.add_argument("--no-drives", action="store_true", help="skip the drive speed test (writes 256 MB per drive)")
+    s.add_argument("--json", action="store_true", help="print the report as JSON")
+    s.set_defaults(f=cmd_check)
     s = sub.add_parser("disks", help="measure drive speeds and suggest where models, tools and caches go")
     s.add_argument("drives", nargs="*", help="drive roots such as C:\\ D:\\ (default: every local drive)"); s.set_defaults(f=cmd_disks)
     s = sub.add_parser("openclaw", help="make the gateway OpenClaw's only model endpoint (onboards it if needed)")
@@ -791,7 +939,9 @@ def main(argv=None):
     s = sub.add_parser("bench"); s.add_argument("--model", action="append"); s.add_argument("--num-ctx", type=int); s.add_argument("--tokens", type=int, default=256); s.add_argument("--runs", type=int, default=1); s.add_argument("--use-mmap", choices=["profile", "true", "false"], default="profile"); s.set_defaults(f=cmd_bench)
     s = sub.add_parser("smoke"); s.add_argument("--dept", default="docs"); s.add_argument("--skip-mcp", action="store_true")
     s.add_argument("--media", action="store_true", help="also make a small image through ComfyUI")
-    s.add_argument("--media-only", action="store_true", help="only the media checks"); s.set_defaults(f=cmd_smoke)
+    s.add_argument("--media-only", action="store_true", help="only the media checks")
+    s.add_argument("--photos", action="store_true", help="also check photo search (generated pictures only)")
+    s.add_argument("--photos-only", action="store_true", help="only the photo-search checks"); s.set_defaults(f=cmd_smoke)
     s = sub.add_parser("claude-env"); s.add_argument("--shell", choices=["powershell", "bash"], default="bash"); s.set_defaults(f=cmd_claude_env)
     s = sub.add_parser("why-routed"); s.add_argument("--last", type=int, default=10); s.add_argument("--days", type=int, default=7); s.set_defaults(f=cmd_why_routed)
     s = sub.add_parser("usage", help="every model the stack ran (gateway, Whisper, ComfyUI, direct Ollama): the tray's Usage tab as text")
@@ -802,11 +952,19 @@ def main(argv=None):
     s = sub.add_parser("media", help="ComfyUI and media models under media.root: check, install, provision (Open WebUI's image, embedding and microphone settings), gpu chat|media")
     s.add_argument("action", choices=["check", "install", "provision", "gpu"]); s.add_argument("mode", nargs="?", choices=["chat", "media"])
     s.set_defaults(f=cmd_media)
+    s = sub.add_parser("photos", help="private photo search for Open WebUI: install, provision, status, index, pause, resume, retry, selftest")
+    s.add_argument("action", choices=["install", "provision", "status", "index", "pause", "resume", "retry", "selftest"])
+    s.add_argument("--rebuild", action="store_true", help="index: forget every vector and index again (after a model change)")
+    s.add_argument("--device", choices=["cpu", "cuda"], help="selftest: force the device")
+    s.add_argument("--index", help="install: the private index folder (outside the media folder and every agent folder)")
+    s.add_argument("--here", action="store_true", help="act on this checkout's own stack even when the app is installed")
+    s.set_defaults(f=cmd_photos)
     s = sub.add_parser("dictate", help="voice typing in any app: install, run, start/stop, status, transcribe a WAV")
     s.add_argument("action", choices=["install", "run", "start", "stop", "status", "toggle", "show", "hide", "reload", "check", "transcribe"])
     s.add_argument("file", nargs="?"); s.add_argument("--style", choices=["verbatim", "clean", "concise"])
     s.add_argument("--mode", choices=["polish", "live"]); s.add_argument("--language"); s.add_argument("--device", choices=["auto", "cuda", "cpu"])
-    s.add_argument("--vocabulary"); s.set_defaults(f=cmd_dictate)
+    s.add_argument("--vocabulary"); s.add_argument("--model", help="a speech model for transcribe (dictation.model by default)")
+    s.set_defaults(f=cmd_dictate)
     s = sub.add_parser("read-aloud", help="read selected text aloud (optional, in the voice typing app): install, off, "
                                           "voices, speak TEXT, read, stop")
     s.add_argument("action", choices=["install", "off", "voices", "speak", "read", "stop"]); s.add_argument("text", nargs="?")
@@ -814,6 +972,10 @@ def main(argv=None):
     s.set_defaults(f=cmd_read_aloud)
     s = sub.add_parser("whisper", help="take the old recordings server out of Claude Desktop's config (no longer set up)")
     s.add_argument("action", choices=["unregister"]); s.set_defaults(f=cmd_whisper)
+    s = sub.add_parser("claude-access", help="whether Claude may use the gateway and the agent tools with its own keys")
+    s.add_argument("action", nargs="?", default="status", choices=["status", "on", "off", "connect"])
+    s.add_argument("--here", action="store_true", help="act on this checkout's own stack even when the app is installed")
+    s.set_defaults(f=cmd_claude_access)
     s = sub.add_parser("web-filter", help="blocked sites in Open WebUI: status, refresh (download the lists), sync, "
                                           "check <site>, export (the audit's list, Claude Code rules, Chrome policy)")
     s.add_argument("action", nargs="?", default="status", choices=["status", "refresh", "sync", "check", "export"])

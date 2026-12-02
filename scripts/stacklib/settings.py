@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 
 import yaml
 
-from . import agents_build, catalog, litellm_build, ollama, services, winget_build
+from . import agents_build, catalog, claude_access, litellm_build, ollama, services, winget_build
 from . import profile as prof
 from .yamledit import dump_scalar as _dump_scalar, set_key  # noqa: F401 - set_key is imported from here by install.py
 
@@ -69,6 +69,12 @@ SETTINGS = [
     Setting("services", "comfyui", "Image generation (ComfyUI)", "bool",
             "Run ComfyUI at http://127.0.0.1:8188 for the chat's image button. Needs media.root and `stack.py setup`.",
             "comfyui", on_off=("native", "off")),
+    Setting("services", "photo_search", "Photo search", "bool",
+            "Private search of your photos, used only by Open WebUI's Photo search model. Needs `stack.py photos install`; "
+            "choose the folders in the Photos tab.", "photo_search", on_off=("native", "off")),
+    Setting("photo_search", "gpu", "Photo indexing on the GPU", "choice",
+            "auto: big backlogs use the GPU after chat has been idle for 10 minutes and step aside when you chat. "
+            "never: the CPU only (the first index then takes many hours).", "photo_search", ["auto", "never"]),
     Setting("services", "dictation", "Voice typing", "bool",
             "A mic button and a hotkey that type what you say into any app, with Whisper on this machine. Needs "
             "`stack.py dictate install` once.", "dictation", on_off=("native", "off")),
@@ -83,11 +89,16 @@ SETTINGS = [
     Setting("dictation", "silence_stop_s", "Stop after quiet (seconds)", "choice",
             "How long a pause ends the recording once you have spoken.", "dictation", ["1.5", "2.0", "3.0", "4.0", "6.0"]),
     Setting("dictation", "language", "Language", "search",
-            "Any of Whisper's 100 languages; type to search. Detect automatically uses the first phrase; a fixed "
-            "language is more reliable for short phrases.", "dictation",
+            "Any of Whisper's 100 languages; type to search. Parakeet knows 25 European ones and finds them itself; "
+            "Canary-Qwen only English. Detect automatically uses the first phrase; a fixed language is more reliable "
+            "for short phrases.", "dictation",
             [code for code, _ in LANGUAGES], labels=dict(LANGUAGES)),
-    Setting("dictation", "model", "Whisper model", "choice",
-            "large-v3-turbo: best on the GPU (1.6 GB). small or base: lighter, for the CPU.", "dictation", MODEL_CHOICES),
+    Setting("dictation", "model", "Speech model", "choice",
+            "large-v3-turbo: Whisper, 100 languages, best on the GPU (1.6 GB). large-v3: Whisper's largest (3.1 GB). "
+            "parakeet-tdt-0.6b-v3: NVIDIA, 25 European languages, quick on the CPU with no GPU memory (0.7 GB). "
+            "canary-qwen-2.5b: NVIDIA, English only, most accurate, 3.3 GB of GPU memory (2.8 GB). small or base: "
+            "Whisper for a PC without a GPU. A model whose engine is missing is installed in the background.",
+            "dictation", MODEL_CHOICES),
     Setting("dictation", "insert", "Insert text by", "choice",
             "paste: fast, the clipboard is restored afterwards. type: simulated keystrokes for apps that block paste.",
             "dictation", ["paste", "type"]),
@@ -168,6 +179,10 @@ SETTINGS = [
             "fp32: the full model (326 MB). int8: smaller (92 MB) and as fast on this kind of CPU. off: Windows voices "
             "only. A change downloads the new weights at the next reading.", "read_aloud", list(KOKORO_CHOICES),
             advanced=True),
+    Setting("claude_access", "enabled", "Let Claude use the stack", "bool",
+            "Claude Code reaches the gateway and the agent tools with keys of its own. Off: both refuse those keys from "
+            "the next request, without a restart. It cannot stop a program that reads the stack's own keys in .env or "
+            "turns the switch back on, and Ollama and ComfyUI take no key at all.", "claude"),
     Setting("web_filter", "enabled", "Block unsafe sites", "bool",
             "Keeps Open WebUI's web search and page fetches away from the sites below: results from them are dropped "
             "and their pages are not opened. Claude Desktop and Claude Code are outside the stack; the Claude security "
@@ -215,10 +230,12 @@ EFFECT_TEXT = {
     "open_webui": "start or stop Open WebUI",
     "comfyui": "start or stop ComfyUI and turn Open WebUI's image button on or off",
     "ollama": "update Ollama's environment and restart Ollama (interrupts running requests)",
+    "photo_search": "start, stop or restart photo search",
     "dictation": "restart voice typing",
     "refine": "nothing to restart (voice typing reads it at the next refine)",
     "read_aloud": "nothing to restart (voice typing reads it at the next reading)",
     "web_filter": "update the blocked sites (Open WebUI restarts when its page-fetch list changes)",
+    "claude": "nothing to restart (the gateway and the agent tools check it at the next request)",
 }
 
 
@@ -273,10 +290,12 @@ def current_values(profile: dict) -> dict[str, object]:
         "observability": profile["observability"],
         "services": profile["services"],
         "ollama_env": profile["ollama_env"],
+        "photo_search": profile.get("photo_search") or {},
         "dictation": profile.get("dictation") or {},
         "refine": profile.get("refine") or {},
         "read_aloud": profile.get("read_aloud") or {},
         "web_filter": profile.get("web_filter") or {},
+        "claude_access": {"enabled": claude_access.enabled(profile)},   # on unless the profile says false
     }
     out: dict[str, object] = {}
     for s in SETTINGS:
@@ -392,6 +411,37 @@ def _update_dictation(profile: dict, ids: set[str], log) -> bool:
     return True
 
 
+def _install_speech_engine(profile: dict, ids: set[str], log) -> None:
+    """A new speech model whose engine is not in voice typing's environment (Parakeet's onnx-asr, Canary-Qwen's
+    transcribe.cpp): run the setup worker's voice typing step, which adds the engine and downloads the model. Voice
+    typing picks the model up at its next dictation; the Features card shows the worker's progress."""
+    if not ids & {"dictation.model", "dictation.cpu_model"}:
+        return
+    from . import dictation, install
+
+    model = str(profile["dictation"].get("model") or "")
+    try:
+        if not dictation.installed(profile):
+            return
+        missing = dictation.missing_engines(profile)
+        if not missing and not dictation.model_cached(profile, model):
+            missing = ["the model's files"]
+    except OSError:
+        return
+    if not missing:
+        return
+    from .dictation.models import label
+
+    try:
+        install.start_feature(profile, "voice_typing")
+    except (RuntimeError, ValueError, OSError) as e:
+        log(f"{label(profile['dictation'].get('model') or '')} needs {', '.join(missing)}: {e}. Use Repair on the "
+            "Features card")
+        return
+    log(f"Installing {', '.join(missing)} for {label(profile['dictation'].get('model') or '')} in the background "
+        "(the Features card shows it); voice typing uses the model from the next dictation")
+
+
 def rebuild(profile: dict) -> None:
     """Same generators as `stack.py build`."""
     agents_build.build_all(profile)
@@ -408,6 +458,10 @@ def apply(old_profile: dict, edits: dict[str, object], log=print) -> dict:
         log("No changes.")
         return profile
     log(f"Saved {len(todo)} setting(s) to machines/{profile['name']}.yaml")
+    if "claude" in effects:   # first, so a later step that fails cannot leave Claude allowed after "off"
+        claude_access.write_switch(profile)
+        log("Claude can use the stack again" if claude_access.enabled(profile)
+            else "The gateway and the agent tools refuse Claude's keys from the next request")
     supervised = services._task_managed()
     if effects & {"gateway", "phoenix"}:
         rebuild(profile)
@@ -434,6 +488,13 @@ def apply(old_profile: dict, edits: dict[str, object], log=print) -> dict:
             log("Restarting Open WebUI so the image button follows ComfyUI...")
             services.stop(profile, ["open_webui"])
             services.start(profile, ["open_webui"])
+    if "photo_search" in effects:
+        services.stop(old_profile, ["photo_search"])
+        if profile["services"].get("photo_search") == "native":
+            problems = services.start(profile, ["photo_search"])
+            log(f"Photo search not started: {problems['photo_search']}" if "photo_search" in problems else "Photo search restarted")
+        else:
+            log("Photo search stopped")
     dictation_ids = {setting_id(s) for s in todo if s.effect == "dictation"}
     if dictation_ids and dictation_ids <= LIVE_DICTATION_IDS:
         # Voice typing that is off reads them when it is turned on; a running app takes them without a restart.
@@ -444,6 +505,7 @@ def apply(old_profile: dict, edits: dict[str, object], log=print) -> dict:
         if profile["services"].get("dictation") == "native":
             problems = services.start(profile, ["dictation"])
             log(f"Voice typing did not start: {problems['dictation']}" if problems.get("dictation") else "Voice typing restarted")
+            _install_speech_engine(profile, {setting_id(s) for s in todo}, log)
         else:
             log("Voice typing stopped")
     if "web_filter" in effects:

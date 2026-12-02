@@ -58,6 +58,10 @@ Resources.
   loaded runs in a runner process (`qwen3.5:9b · model runner · 32k context · 5.7 GB on the GPU`, `Loaded · pid N`)
   with **Unload** (the next request loads it again). Models that run inside their module's process (voice typing's
   Whisper, read aloud's Kokoro, ComfyUI's image models) share its pid; the GPU card lists them.
+- **Claude**: whether Claude Code may use the gateway and the agent tools with its own keys (`Claude can use the
+  stack` or `Claude is blocked`), with **Block Claude** or **Allow Claude**. It applies at the next request, without
+  a restart. **Use own keys** shows when Claude Code still holds the stack's own keys, or has none yet. The card
+  also says what the switch cannot stop. See [Claude's access to the stack](#claudes-access-to-the-stack).
 - **GPU: loaded models**: each model on the card with **Used by**, **Size**, **On GPU** (share of the model in VRAM),
   **Context** and **Unloads** (when it will be dropped), and the **Chat** and **Media** switch. "No model is loaded" is
   normal: the first request loads one.
@@ -170,6 +174,7 @@ control on the right.
 | Services and tracing | **Chat in the browser (Open WebUI)**, **Image generation (ComfyUI)**, **Voice typing** | Runs the module (off keeps it installed; **Remove** on the Features card takes it off this PC). |
 | Voice typing | **Voice typing hotkey**, **When to type**, **Cleanup**, **Stop after quiet**, **Language**, **Whisper model**, **Insert text by**, **Show the mic button** | See [Voice typing](#voice-typing). |
 | Voice typing, under **Show advanced** | **Cleanup prompt** | The instructions the local model follows when it cleans up a dictation. See [Your own cleanup instructions](#your-own-cleanup-instructions). |
+| Claude | **Let Claude use the stack** | The same switch as the Claude card on the Overview: off, the gateway and the agent tools refuse Claude Code's own keys from the next request. Nothing restarts. |
 | Ollama runtime | **Keep models loaded for**, **KV cache precision**, **Flash attention**, **Parallel requests per model** | Ollama's memory and speed options. |
 
 A changed row is marked **changed**. The bar at the bottom says what **Apply** will do. **Apply** saves the changed
@@ -195,6 +200,7 @@ Cloud tiers are shown but cannot be changed here. Turning them on is a deliberat
 | Orchestrator MCP | http://127.0.0.1:8765/mcp | Lets agents hand tasks to departments. |
 | Open WebUI | http://127.0.0.1:3000 | A chat interface. |
 | ComfyUI | http://127.0.0.1:8188 | Makes images for the chat's image button; its own page edits workflows. |
+| Photo search | http://127.0.0.1:8190 | Private photo search; answers only Open WebUI's Photo search model (no page of its own). |
 
 ## Making images
 
@@ -218,10 +224,55 @@ holds the card, which is slower.
 The chat model itself (`local-primary`) still cannot draw; it is a text model. "Draw me a picture" in a plain chat
 gets a text answer unless the image button is on.
 
+## Searching your photos
+
+Photo search finds your own photos by a description or by a photo. It runs on this computer, and only Open WebUI's
+**Photo search** model can use it: Claude and other tools have no access. Set it up once: tick **Photo search** in the
+installer (it comes with Open WebUI and needs the media folder; the folders page asks for a folder for the private
+index, outside the media folder and every agent folder), or click **Install** on the tray's Features card. It downloads
+about 8 GB: its own Python environment and two Apache-2.0 models (SigLIP 2 and DINOv2) in the Hugging Face cache. Then:
+
+1. Open the tray's **Photos** tab, click **Add folder...** for each folder of photos, and click **Save folders**.
+   The list is kept in the private index folder (`photo_search.data_dir`, for example `D:\photo-index`), not in the
+   machine profile.
+2. Indexing starts by itself. A big first index waits until chat has been idle for 10 minutes, then takes the GPU
+   (the chat model is unloaded and loaded again afterwards). On the reference machine (an RTX 3060) that is about 4
+   photos a second: roughly an hour for 15,000 photos. If you start chatting, it steps aside at once and resumes after
+   the next quiet 10 minutes. A few new photos are indexed on the CPU. The Photos tab shows progress; **Pause** stops
+   it.
+3. In Open WebUI, pick **Photo search** in the model list (or click **Open Photo search** in the tray), then:
+   - type a description: `dog on the beach at sunset`, in any language;
+   - or attach a photo, or a crop of one, to find **Exact copy or crop** (the crop is literally part of a photo),
+     **Same object** (the same thing photographed elsewhere) and **Similar** photos;
+   - add filters if you like: `after:2023-06 before:2023-09` (June to August 2023), `drive:E`, `top:48`.
+4. Click a thumbnail to open its details page: where the file is (every copy), the date, camera and size, and for a
+   match, the box where the crop or object was found. **Open full size** shows the original.
+
+What stays where: the chat keeps only thumbnails and links that stop working after a day; the path, date and camera
+are shown live by the photo service and never saved in the chat. Keep photo searches in their own chats: switching a
+photo chat to another model would send its history, including an attached photo, to that model. Open WebUI keeps the
+chats and attached photos in its own data folder (`.run\open-webui` in the app's folder).
+
+The Usage tab counts photo search's work (source **Photo search**): each indexing batch and each search, with its time
+and number of photos, never a query or a path.
+
+**Run self-test** on the Photos tab checks the install without touching your photos: it indexes generated pictures
+in a throwaway index, searches them by words, by a crop and by an object, and checks that searches from anything but
+Open WebUI are refused (about half a minute on the GPU). The result shows under the buttons; each check is in the
+tray log.
+
+Unplugged drives keep their photos in the index: they are still found, but cannot be opened or checked for exact
+copies until the drive is back. OneDrive files that are only in the cloud are skipped, not downloaded.
+
+**Remove** on the Features card deletes photo search's environment and its two models and switches Open WebUI's Photo
+search model off. The private index stays (delete its folder yourself to remove it); installing photo search again
+picks it up.
+
 ## Voice typing
 
-Speak instead of typing, in any app: Logseq, Word, Notion, a browser text field, Open WebUI. Whisper runs on this
-PC (on the GPU when it can) and the cleanup uses the gateway's local model, so nothing leaves the machine.
+Speak instead of typing, in any app: Logseq, Word, Notion, a browser text field, Open WebUI. The speech model runs on
+this PC (Whisper by default, on the GPU when it can) and the cleanup uses the gateway's local model, so nothing leaves
+the machine.
 
 Set it up once with `uv run scripts/stack.py dictate install`. It builds its own Python environment under
 `<media.root>\dictation`, fetches the Whisper model into `HF_HOME` if it is not there yet (1.6 GB) and turns voice
@@ -287,7 +338,8 @@ Good to know:
   or **Keep voice typing history for** in the tray's Settings tab, which applies without a restart). The app checks
   once a minute, and the file goes with its last entry. Delete the file to forget everything at once.
 - **Names and jargon.** Add words Whisper should expect to `dictation.vocabulary` in `machines/<HOST>.yaml`, for
-  example `vocabulary: 'Logseq, LiteLLM, Ollama'`. In a test, "Logseq" came out as "Logsake" without it.
+  example `vocabulary: 'Logseq, LiteLLM, Ollama'`. In a test, "Logseq" came out as "Logsake" without it. Parakeet and
+  Canary-Qwen take no hints: both wrote "Ollama" as "Alama".
 - **Language.** It is detected from your first phrase. If short phrases come out in the wrong language, set one:
   **Language** in the button's menu (or on the tray's Settings tab) opens a search box over all 100 languages the
   Whisper model knows. Type part of a name, another common name or a code (`nor`, `farsi`, `pt`), move with the arrow
@@ -319,6 +371,42 @@ Good to know:
     **Speech-to-Text Engine** back to **Whisper (Local)** in Open WebUI's **Admin Settings > Audio**.
 
 Every setting is under `dictation:` in `machines/_defaults.yaml`; copy a line into `machines/<HOST>.yaml` to change it.
+
+### Choosing the speech model
+
+**Speech model** in the installer (beside Voice typing) or on the tray's Settings tab picks the model that writes down
+what you say (`dictation.model`). The installer's check marks the one it recommends for this PC. Measured on the
+reference PC (RTX 3060 12 GB, Ryzen 5 5500), with 15 s of speech:
+
+| Model | Languages | Runs on | 15 s of speech | Memory | Download | Licence |
+|---|---|---|---|---|---|---|
+| Whisper large-v3-turbo (default) | 100 | GPU | 0.6 s | 1.2 GB GPU | 1.6 GB | MIT |
+| Whisper large-v3 | 100 | GPU | about 1.4 s (estimate) | about 2.1 GB GPU | 3.1 GB | MIT |
+| NVIDIA Parakeet TDT 0.6B v3 | 25 European, found by itself | processor | 0.7 s | 1.1 GB RAM, no GPU | 0.7 GB | CC-BY-4.0 |
+| NVIDIA Canary-Qwen 2.5B | English only | GPU (Vulkan) | 0.55 s | 3.3 GB GPU | 2.8 GB | CC-BY-4.0 |
+| Whisper medium, small, base | 100 | GPU, or the processor without one | 0.2 to 0.8 s (estimates) | 0.3 to 1.1 GB | 0.15 to 1.5 GB | MIT |
+
+- **Whisper** knows the most languages and is the only one that takes `dictation.vocabulary`'s hints. On a PC without
+  an NVIDIA GPU, voice typing runs `dictation.cpu_model` (Whisper small) on the processor instead.
+- **Parakeet** runs on the processor at about 24 times real time and holds no GPU memory, so it leaves the card to
+  the chat model, images and read aloud. It knows Bulgarian, Croatian, Czech, Danish, Dutch, English, Estonian,
+  Finnish, French, German, Greek, Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian,
+  Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian, and finds the language itself. It shows the words while
+  you speak, as Whisper does on the GPU. Its int8 weights ran slower with CUDA than on the processor, so
+  `dictation.device: auto` keeps it there; `cuda` puts it on the GPU (with read aloud's GPU libraries).
+- **Canary-Qwen** is the most accurate for English (5.6% of words wrong on the Open ASR Leaderboard, against 6.3% for
+  Parakeet). It runs on the GPU through Vulkan, which needs no CUDA, so it works on AMD and Intel cards too. The first
+  start on a new graphics driver compiles its shaders, about 20 s; later starts take 4 to 5 s. On the processor alone it
+  is too slow (2x real time), so without a GPU voice typing runs Whisper small instead.
+
+Picking Parakeet or Canary-Qwen adds its engine to voice typing's environment the first time (onnx-asr, pure Python,
+or transcribe.cpp, 18 MB) and downloads the model; the tray's Settings tab starts this in the background, and the
+Features card shows it. Voice typing uses the new model from its next dictation. The words in the tray's Usage tab and
+Open WebUI's microphone come from the same model. To compare models on your own recording:
+`uv run scripts/stack.py dictate transcribe note.wav --model parakeet-tdt-0.6b-v3 --style verbatim`.
+
+SenseVoice Small (FunAudioLLM) was considered and left out: its weights use a custom licence (FunASR Model Open Source
+License 1.1), and the stack offers open licences only.
 
 ### Your own cleanup instructions
 
@@ -671,6 +759,43 @@ The report names each skill as:
 
 Edit a skill at its source, not in `skills/`; the next sync overwrites the copy. The weekly task holds back any skill
 whose new content looks personal and names it in its report. To keep it out for good, add its name to `exclude`.
+
+## Claude's access to the stack
+
+Claude Code uses two services the stack runs. The stack starts and stops them; Claude Code only connects:
+
+- the **gateway** (port 4000), when you start Claude Code with `scripts/claude-local.ps1` (profile B, local models);
+- the **agent tools** (the orchestrator, port 8765), through `.mcp.json` in this repository.
+
+Claude Code connects with keys of its own: `LITELLM_CLAUDE_KEY` for the gateway and `ORCHESTRATOR_CLAUDE_BEARER` for
+the agent tools. They sit in the stack's `.env` and in `.claude/settings.local.json` of your checkout and its
+worktrees. Claude Code never gets the stack's own keys (`LITELLM_MASTER_KEY`, `ORCHESTRATOR_BEARER`), which Open
+WebUI, OpenClaw, voice typing and the stack's scripts use. The Usage tab names a request made with Claude's key
+**Claude Code**, whatever name the request gives itself.
+
+**Block Claude** on the Overview's Claude card (or **Let Claude use the stack** in Settings, or
+`uv run scripts/stack.py claude-access off`) makes both services refuse Claude's keys from the next request. The
+gateway answers `403` with "Claude's access to the personal agent stack is turned off", and the agent tools answer
+`401`, so Claude Code shows the orchestrator as failed. Nothing restarts, and the stack's own clients keep working.
+**Allow Claude** (`claude-access on`) lets Claude back in the same way. Even while Claude is allowed, its gateway key
+works only for model calls: admin pages, health checks, config and key routes refuse it.
+
+What the switch cannot stop:
+
+- Every program on this PC can connect to every local port. Claude Code runs commands as you, so it could read the
+  stack's own keys from `.env` and use them, or turn the switch back on (`stack.py claude-access on`, or by editing
+  the switch file or your machine profile). A separate Windows account for the stack would be the only real wall.
+- Ollama (port 11434) and ComfyUI (port 8188) take no key at all.
+
+Installing or updating the app from a checkout (`install.cmd`) gives Claude Code in that checkout and its worktrees
+its own keys, in place of the stack's. To do it again by hand, run this in the checkout:
+
+```
+uv run scripts/stack.py claude-access connect
+```
+
+Claude Code sessions pick up new keys when they start again. `uv run scripts/stack.py claude-access` shows the
+switch, whether the keys exist, and any settings file that still holds the stack's own keys.
 
 ## Checking your Claude setup
 

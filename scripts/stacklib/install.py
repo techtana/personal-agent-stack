@@ -26,7 +26,7 @@ from pathlib import Path
 import yaml
 
 from . import ENV_FILE, IS_WINDOWS, REPO, info, load_dotenv, warn, which
-from . import agents_build, catalog, claude_env, clients, disks, features, litellm_build, media, ollama, procname, services, winget_build
+from . import agents_build, catalog, claude_access, claude_env, clients, disks, features, litellm_build, media, ollama, photos, procname, services, winget_build
 from . import profile as prof
 
 INSTALL_DIR = REPO / ".run" / "install"   # under the repository, not data_dir: it must not move while setup runs
@@ -227,6 +227,7 @@ def defaults(profile: dict) -> dict:
         "estimates": features.estimates(profile, hw),
         "choice": features.initial_choice(status, hw),
         "options": features.current_options(profile),
+        "photo_index": default_photo_index(profile, store),
     }
 
 
@@ -244,10 +245,10 @@ def tools_need_gb(chosen, est: dict, status: dict, moving: bool = False) -> floa
 
 
 def media_need_gb(chosen, est: dict, status: dict, moved: bool = False) -> float:
-    """Space the media folder needs: ComfyUI and Whisper for recordings, plus voice typing's environment, which goes
-    there when the profile has a media folder. Shared downloads (the Whisper model) count once. `moved`: the folder
+    """Space the media folder needs: ComfyUI and Whisper for recordings, voice typing's environment, which goes there
+    when the profile has a media folder, and photo search's environment and models. Shared downloads (the Whisper model) count once. `moved`: the folder
     differs from the profile's media.root, so what is installed in the old one is installed again."""
-    ids = [f for f in ("images", "voice_typing", "read_aloud") if f in set(chosen)]
+    ids = [f for f in ("images", "voice_typing", "read_aloud", "photos") if f in set(chosen)]
     installed = set() if moved else {f for f in ids if status[f].installed}
     return features.download_gb(ids, est, installed, full=moved) or 0.1
 
@@ -277,6 +278,17 @@ def needs_media(chosen) -> bool:
     return any(features.BY_ID[f].needs_media for f in chosen if f in features.BY_ID)
 
 
+def folder_missing(profile: dict, fid: str) -> str:
+    """The folder installing `fid` (with what it runs inside) needs and the profile does not have yet, in words ("" when
+    none): the tray then opens the installer, which asks for it."""
+    want = features.with_requirements({fid})
+    if needs_media(want) and not (profile.get("media") or {}).get("root"):
+        return "a media folder"
+    if "photos" in want and not (profile.get("photo_search") or {}).get("data_dir"):
+        return "a folder for the private photo index"
+    return ""
+
+
 # The setup steps that install (or repair) one feature, for the tray's Install button: the rest of STEPS do not touch it.
 FEATURE_STEPS = {
     "models": ["pull"],
@@ -286,6 +298,7 @@ FEATURE_STEPS = {
     "images": ["media"],
     "voice_typing": ["secrets", "dictation"],
     "read_aloud": ["dictation", "read_aloud"],
+    "photos": ["photos"],
     "openclaw": ["openclaw"],
 }
 
@@ -341,6 +354,27 @@ def save_paths(profile: dict, model_store: str) -> Path:
     return path
 
 
+PHOTO_INDEX_GB = 6.0  # thumbnails and vectors for ~50k photos
+
+
+def default_photo_index(profile: dict, model_store: str) -> str:
+    """The profile's photo_search.data_dir, else <models drive>\\photo-index: next to the media folder, not inside it."""
+    if (profile.get("photo_search") or {}).get("data_dir"):
+        return profile["photo_search"]["data_dir"]
+    if IS_WINDOWS and model_store:
+        return str(Path(Path(model_store).anchor) / "photo-index")
+    return str(Path.home() / "photo-index")
+
+
+def photo_index_problem(profile: dict, folder: str, media_root: str = "") -> str:
+    """"" when the private photo index may go there (paths.private_index_problem), with the media folder about to be
+    chosen counted as an agent folder too."""
+    from . import paths
+
+    m = profile.get("media") or {}
+    return paths.private_index_problem(profile, folder, (media_root, m.get("root") or "", m.get("hf_home") or ""))
+
+
 def default_media_root(profile: dict, model_store: str) -> str:
     """The profile's media.root, else <models drive>\\media on Windows (next to the other large model files)."""
     if (profile.get("media") or {}).get("root"):
@@ -387,6 +421,22 @@ def save_media(profile: dict, root: str) -> Path:
 FEATURE_SWITCHES = features.SWITCHES   # (section, key, on, off) per optional feature the profile switches
 
 
+def explicit_options(profile: dict) -> set[tuple[str, str]]:
+    """The installer's options that machines/<HOST>.yaml sets itself (the owner's or an earlier install's choice), as
+    opposed to defaults from the hardware class or machines/_defaults.yaml: the system check's recommendations replace
+    only the defaults."""
+    try:
+        machine = prof.load_machine(profile.get("name"))
+    except Exception:  # noqa: BLE001 - an unreadable file sets nothing; setup reports it elsewhere
+        return set()
+    out = set()
+    for opts in features.OPTIONS.values():
+        for opt, _fn in opts:
+            if ((machine.get(opt.section) or {}) if isinstance(machine, dict) else {}).get(opt.key) is not None:
+                out.add((opt.section, opt.key))
+    return out
+
+
 def option_edits(profile: dict, chosen, options: dict[tuple[str, str], str]) -> dict[tuple[str, str], object]:
     """The (section, key) values that the chosen features' options change. A new chat model also sets
     models.primary_options (memory-mapped experts for an MoE model, as Settings' "Memory-map primary weights"), and the
@@ -412,10 +462,12 @@ def option_edits(profile: dict, chosen, options: dict[tuple[str, str], str]) -> 
 
 
 def save_features(profile: dict, chosen, media_root: str = "", status: dict | None = None,
-                  options: dict[tuple[str, str], str] | None = None, remove=(), packs=None) -> Path | None:
+                  options: dict[tuple[str, str], str] | None = None, remove=(), packs=None,
+                  photo_index: str = "") -> Path | None:
     """Write what the installer's features page chose into machines/<HOST>.yaml, keeping comments: the switches in
-    FEATURE_SWITCHES, the options chosen next to the features (option_edits), and the media folder when a chosen
-    feature installs there. Only values that change are written.
+    FEATURE_SWITCHES, the options chosen next to the features (option_edits), the media folder when a chosen
+    feature installs there, and photo search's private index folder when it is chosen. Only values that change are
+    written.
 
     A feature that is installed and on stays on, whatever `chosen` says: the installer adds features and turns one off
     only to remove it, and that switch is left to the removal step (`remove`), which turns it off the way Settings does
@@ -440,6 +492,9 @@ def save_features(profile: dict, chosen, media_root: str = "", status: dict | No
     if media_root and needs_media(chosen) and (profile.get("media") or {}).get("root") != media_root:
         text, roots = _with_media_root(text, profile, media_root)
         want.update({("media", "root"): media_root, ("agent_access", "allowed_roots"): roots})
+    if photo_index and "photos" in chosen and (profile.get("photo_search") or {}).get("data_dir") != photo_index:
+        text = set_key(text, "photo_search", "data_dir", photo_index)
+        want[("photo_search", "data_dir")] = photo_index
     have_packs = list((profile.get("read_aloud") or {}).get("packs") or [])
     if packs is not None and "read_aloud" in chosen and sorted(packs) != sorted(have_packs):
         text = set_key(text, "read_aloud", "packs", list(packs))   # the read aloud step downloads them
@@ -527,6 +582,8 @@ def ensure_env_file() -> dict[str, str]:
         ("ORCHESTRATOR_BEARER", lambda: secrets.token_urlsafe(32)),
         ("WEBUI_SECRET_KEY", lambda: secrets.token_hex(32)),
         ("DICTATION_BEARER", lambda: secrets.token_urlsafe(32)),  # Open WebUI's microphone -> voice typing
+        # Claude Code's own keys for the gateway and the agent tools (claude_access.py), never the stack's
+        *((k, lambda k=k: claude_access.new_key(k)) for k in claude_access.CLAUDE_KEYS),
     )
     for k, gen in generators:
         if not env.get(k):
@@ -662,24 +719,64 @@ def default_hf_home(model_store: str) -> str:
 
 
 def step_disks(plan: Plan, profile: dict, report) -> str:
+    """Check this PC (stacklib/syscheck.py): drive speeds, as before, and the GPU, processor, memory and Windows, with
+    which of the chosen models and features are not recommended here. Reuses the report the installer's first page
+    made when it is young enough, so the drives are not tested twice."""
     if not plan.check_disks:
         raise Skip("not chosen")
-    speeds = disks.measure_all(disks.list_drives(), report)
-    for s in speeds:
-        info(f"      {s.summary()}")
+    from . import syscheck
+
+    r = syscheck.load(max_age_s=syscheck.REUSE_S)
+    reused = r is not None and bool(r.drives)
+    if reused:
+        r = syscheck.recommend(r, profile)   # the facts stay; the verdicts follow the profile as setup now has it
+        try:
+            syscheck.save(r)
+        except OSError:
+            pass
+    else:
+        r = syscheck.run(profile, report)
+    for line in syscheck.lines(r, profile):
+        info(f"      {line}")
+    speeds = r.speeds()
     need = pull_size_gb(profile, models_to_pull(profile))
     warnings, suggestion = disks.advise(speeds, plan.model_store, plan.tool_dir or current_tool_dir(), need)
     notes = warnings + ([suggestion] if suggestion else [])
+    notes += chosen_against_check(r, profile)
     for w in notes:
         warn(w)
     store = next((s for s in speeds if s.root.lower() == disks.drive_of(plan.model_store).lower()), None)
     head = f"models drive {store.summary()}." if store else "; ".join(s.summary() for s in speeds) + "."
+    head = (f"{r.describe()}. " + head) if r.gpu.name or r.cpu.name else head
+    if reused:
+        head += f" (Checked {time.strftime('%H:%M', time.localtime(r.checked_at))} in the installer.)"
     howto = disks.winsat_howto(speeds)
     for line in howto:
         info(f"      {line}")
     if notes:
         raise Warn(" ".join([head, *notes, *howto]))
     return " ".join([head, *howto])
+
+
+def chosen_against_check(r, profile: dict) -> list[str]:
+    """A sentence for each chosen model, setting or feature the system check does not recommend on this PC."""
+    from .dictation.models import label as speech_label
+
+    out = []
+    m, d = profile.get("models") or {}, profile.get("dictation") or {}
+    for key, value, what in (("models.primary", m.get("primary"), "The chat model {}"),
+                             ("models.primary_num_ctx", m.get("primary_num_ctx"), "A {}-token context"),
+                             ("dictation.model", d.get("model") if profile["services"].get("dictation") == "native"
+                              else None, "The speech model {}")):
+        v = r.verdict(key, str(value)) if value else None
+        if v and v.level in ("not_recommended", "unavailable"):
+            name = speech_label(str(value)) if key == "dictation.model" else value
+            out.append(f"{what.format(name)} is not recommended on this PC: {v.text}")
+    for fid, (section, key, on, _off) in features.SWITCHES.items():
+        v = r.verdict(fid)
+        if v and v.level in ("not_recommended", "unavailable") and (profile.get(section) or {}).get(key) == on:
+            out.append(f"{features.BY_ID[fid].title} is not recommended on this PC: {v.text}")
+    return out
 
 
 def step_huggingface(plan: Plan, profile: dict, report) -> str:
@@ -728,6 +825,22 @@ def step_media(plan: Plan, profile: dict, report) -> str:
     changed = media.provision_openwebui(media.openwebui_db(profile), media.image_settings(profile))
     if changed:
         notes.append("turned on image generation in Open WebUI (restart it to apply)")
+    return "; ".join(notes)
+
+
+def step_photos(plan: Plan, profile: dict, report) -> str:
+    """Photo search's environment and models, only where it is turned on (services.photo_search: native, written with
+    its private index folder by save_features); it is opt-in because it downloads about 5 GB and indexes the folders
+    the owner picks."""
+    if profile["services"].get("photo_search") != "native":
+        raise Skip("not chosen; tick Photo search in the installer, or run `uv run scripts/stack.py photos install`")
+    if not (profile.get("media") or {}).get("root"):
+        raise Skip("no media folder in the machine profile (media.root); photo search installs below it")
+    problem = photo_index_problem(profile, (profile.get("photo_search") or {}).get("data_dir") or "")
+    if problem:
+        raise RuntimeError(problem)
+    notes = [photos.install(profile, report), photos.provision_pipe(profile)]
+    notes.append("choose the folders to index in the tray's Photos tab")
     return "; ".join(notes)
 
 
@@ -935,6 +1048,12 @@ def step_build(plan: Plan, profile: dict, report) -> str:
     litellm_build.build(profile)
     winget_build.build()
     claude_env.write_settings_local(profile)
+    # Claude Code in the checkout (and its worktrees) gets Claude's own keys instead of the stack's; the switch file
+    # follows the profile before the services start.
+    for path, result in claude_access.connect():
+        if result.startswith("failed"):
+            warn(f"{path}: {result}")
+    claude_access.write_switch(profile)
     return f"primary model {profile['models'].get('primary')}, external models {'on' if profile['policy']['external']['enabled'] else 'off'}"
 
 
@@ -1031,7 +1150,7 @@ def step_links(plan: Plan, profile: dict, report) -> str:
 
 STEPS = (
     ("secrets", "Create local secrets (.env)", step_secrets),
-    ("disks", "Check drive speed", step_disks),
+    ("disks", "Check this PC (drives, GPU, memory)", step_disks),
     ("ollama_install", "Install Ollama", step_ollama_install),
     ("models_move", "Move models already downloaded", step_models_move),
     ("ollama_env", "Point Ollama at the models folder", step_ollama_env),
@@ -1041,7 +1160,8 @@ STEPS = (
     ("pull", "Download models", step_pull),
     ("huggingface", "Set up the Hugging Face cache", step_huggingface),
     ("media", "Install ComfyUI and the image model", step_media),
-    ("dictation", "Install voice typing (Whisper)", step_dictation),
+    ("photos", "Set up photo search", step_photos),
+    ("dictation", "Install voice typing (speech model)", step_dictation),
     ("read_aloud", "Install read aloud (Kokoro voices)", step_read_aloud),
     ("openclaw", "Install OpenClaw", step_openclaw),
     ("links", "Point start-up entries at this app", step_links),
@@ -1149,8 +1269,9 @@ def start_feature(profile: dict, fid: str, status: dict | None = None) -> int:
         raise RuntimeError("setup is already running; try again when it has finished")
     status = features.statuses(profile) if status is None else status
     want = features.with_requirements({fid})
-    if any(features.BY_ID[f].needs_media for f in want) and not (profile.get("media") or {}).get("root"):
-        raise ValueError(f"{features.BY_ID[fid].short} needs a media folder; the installer asks for one")
+    missing = folder_missing(profile, fid)
+    if missing:
+        raise ValueError(f"{features.BY_ID[fid].short} needs {missing}; the installer asks for one")
     on = {f for f, s in status.items() if s.on or s.locked}
     save_features(profile, on | want, status=status)
     steps = sorted({s for f in want for s in FEATURE_STEPS.get(f, [])}, key=[s[0] for s in STEPS].index)

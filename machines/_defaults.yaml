@@ -67,6 +67,7 @@ ports:
   comfyui: 8188     # image, video and music generation (media)
   kokoro: 8880      # text to speech, OpenAI-compatible /v1/audio/speech
   dictation: 8790   # voice typing app: local control endpoint (health, toggle) for the tray
+  photo_search: 8190  # private photo search; answers searches from Open WebUI's process only
 
 services:
   # native = run as a local process via `stack.py up`; docker = infrastructure/docker-compose.yml; off = not managed
@@ -78,6 +79,19 @@ services:
   comfyui: 'off'    # native once media.root is set and `stack.py setup` installed it
   kokoro: 'off'     # native once `stack.py setup` installed Kokoro-FastAPI under media.root
   dictation: 'off'  # voice typing (Whisper, any app); native once `stack.py dictate install` built its environment
+  photo_search: 'off'  # native once `stack.py photos install` set it up (photo_search.data_dir must be set)
+
+autostart:
+  # Which of the services above the tray starts when it starts (at login): false leaves one stopped until you click
+  # its Start. A service that is off above never starts. Set with "Start with the tray" on the tray's Services card.
+  litellm: true
+  phoenix: true
+  orchestrator: true
+  open_webui: true
+  comfyui: true
+  kokoro: true
+  dictation: true
+  photo_search: true
 
 media:
   # Image, video, music and speech tools (docs/design/plans/2026-11-01-multimodal-stack.md). Set `root` per machine,
@@ -188,6 +202,30 @@ web_filter:
   max_sites: 25000           # most sites in Open WebUI's web search filter, which checks them one by one: about
                              # 0.2 s per 10,000 sites per search. Your own sites and the shipped lists come first
 
+photo_search:
+  # Private photo search for Open WebUI's "Photo search" model (docs/design/plans/2026-11-07-photo-search.md).
+  # The folders to index are chosen in the tray's Photos tab and kept in <data_dir>\config.json, not in the machine
+  # profile, which sits in the stack's folder where agent sessions work. Only Open WebUI's own process may search (P4).
+  data_dir: ''            # private index (catalog, vectors, thumbnails, keys); must be OUTSIDE agent_access.allowed_roots
+  program_dir: ''         # the service's Python environment; '' = <media.root>\photo-search (inside the allowed roots)
+  text_model: google/siglip2-so400m-patch14-384      # Apache-2.0: text and whole-photo vectors, many languages
+  text_revision: main
+  region_model: facebook/dinov2-with-registers-base  # Apache-2.0: tile vectors for "same object" (DINOv3 is not open)
+  region_revision: main
+  tiles: [1, 2, 3]        # tile grids per photo: squares of 1/k of the short side, half overlapping (35 on a square photo)
+  gpu: auto               # auto: big backlogs use the GPU once chat has been idle; never: CPU only (slow first index)
+  gpu_budget_gb: 2.5      # VRAM the indexer may hold, so a chat model loading meanwhile still fits on the card
+  bulk_threshold: 50      # pending photos that justify taking the GPU; fewer run on the CPU
+  yield_idle_minutes: 10  # chat must be idle this long before indexing takes the GPU (back)
+  rescan_minutes: 60
+  idle_unload_minutes: 10
+  link_hours: 24          # thumbnail, open and details links in chats stop working after this
+  peer_check: true        # answer searches only for the process listening on Open WebUI's port
+  videos: false           # a later package indexes video keyframes
+  min_bytes: 30000        # smaller files are icons and thumbnails, not photos
+  min_side: 320
+  thresholds: {exact_inliers: 12, exact_ratio: 0.3, object: 0.45, similar: 0.55, text: 0.0}
+
 agent_access:
   # Folders agent sessions and media tools may use (decision D-M6). Empty means "ask the owner": every media path
   # is refused until the machine file lists it.
@@ -211,3 +249,9 @@ claude_code:
     sonnet_model: local-primary
     opus_model: local-primary      # private aliases only; the build refuses anything else
     max_output_tokens: 8192
+
+claude_access:
+  # Claude Code uses the gateway and the agent tools with keys of its own (LITELLM_CLAUDE_KEY,
+  # ORCHESTRATOR_CLAUDE_BEARER in .env), never the stack's. Off: both services refuse those keys from the next request
+  # (tray: Overview > Claude). It cannot stop a program that reads the stack's own keys from .env (scripts/stacklib/claude_access.py).
+  enabled: true

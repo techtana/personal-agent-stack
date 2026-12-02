@@ -194,12 +194,17 @@ def resolve_profile(name: str | None = None) -> dict:
         "ollama_env": ollama_env,
         "ports": {**defaults["ports"], **(m.get("ports") or {})},
         "services": {**defaults["services"], **(m.get("services") or {})},
+        "autostart": {**(defaults.get("autostart") or {}),
+                      **{k: v for k, v in (m.get("autostart") or {}).items() if v is not None}},
         "observability": {**defaults["observability"], **(m.get("observability") or {})},
         "claude_code": {**defaults["claude_code"], **(m.get("claude_code") or {})},
+        "claude_access": {**(defaults.get("claude_access") or {}),
+                          **{k: v for k, v in (m.get("claude_access") or {}).items() if v is not None}},
         "model_store": m.get("model_store") or "",
         "data_dir": data_dir,
         "catalog": _model_catalog(defaults),
-        "media": resolve_media(defaults.get("media") or {}, m.get("media") or {}),
+        "media": (media := resolve_media(defaults.get("media") or {}, m.get("media") or {})),
+        "photo_search": resolve_photo_search(defaults.get("photo_search") or {}, m.get("photo_search") or {}, media),
         "dictation": {**(defaults.get("dictation") or {}), **{k: v for k, v in (m.get("dictation") or {}).items() if v is not None}},
         "refine": resolve_refine(defaults.get("refine") or {}, m.get("refine") or {}),
         "read_aloud": resolve_read_aloud(defaults.get("read_aloud") or {}, m.get("read_aloud") or {}),
@@ -237,6 +242,21 @@ def resolve_read_aloud(defaults: dict, machine: dict) -> dict:
         voices.update(machine["voices"])
     out["voices"] = voices
     return out
+
+
+def resolve_photo_search(defaults: dict, machine: dict, media: dict) -> dict:
+    """The `photo_search:` section. `program_dir` defaults to <media.root>\\photo-search; environment variables in the
+    folders are expanded, so a machine file can say %LOCALAPPDATA%\\photo-index without naming the user."""
+    ps = {**defaults, **{k: v for k, v in machine.items() if v not in (None, "")}}
+    ps["thresholds"] = {**(defaults.get("thresholds") or {}), **(machine.get("thresholds") or {})}
+    for key in ("data_dir", "program_dir"):
+        if ps.get(key):
+            ps[key] = os.path.expandvars(str(ps[key]))
+    root = media.get("root") or ""
+    if not ps.get("program_dir") and root:
+        sep = "\\" if ":" in root[:3] or "\\" in root else "/"
+        ps["program_dir"] = sep.join([root.rstrip("\\/"), "photo-search"])
+    return ps
 
 
 def resolve_media(defaults: dict, machine: dict) -> dict:

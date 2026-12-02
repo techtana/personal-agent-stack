@@ -27,8 +27,9 @@ is in `memory/state.md`; durable lessons in `memory/lessons.md`; the design in `
    --write-profile`) writes it on each machine, git ignores it, and a worktree uses the main checkout's. Never commit it.
 3. Never pass `temperature`, `top_p` or `top_k` to Anthropic models (HTTP 400 since 2026-10-21). Local
    deployments may set them under `local:` in the agent YAML.
-4. Secrets live only in `.env` (gitignored) and `.claude/settings.local.json`; `.mcp.json` reads
-   `${ORCHESTRATOR_BEARER}` (a name Claude Code does not blank).
+4. Secrets live only in `.env` (gitignored) and `.claude/settings.local.json`. Claude Code gets keys of its own
+   (`LITELLM_CLAUDE_KEY`, `ORCHESTRATOR_CLAUDE_BEARER`; `.mcp.json` reads the latter, a name Claude Code does not
+   blank), never the stack's; the tray's Claude switch refuses them (`scripts/stacklib/claude_access.py`).
 5. Work in bounded tasks with human checkpoints. Say `ESCALATE: <reason>` when stuck twice.
 6. Append lessons as dated bullets to `memory/lessons.md` (or via the orchestrator `record_lesson` tool);
    never rewrite earlier bullets. Record measurements and open items in `memory/state.md`.
@@ -55,6 +56,10 @@ is in `memory/state.md`; durable lessons in `memory/lessons.md`; the design in `
    `stacklib.usage_log.record(<source>, ...)` (source in SOURCES); say in SERVICE_MODELS how a new service's model
    use is counted, and put use that cannot be counted yet in UNCOUNTED. `tests/test_tray_coverage.py` checks this. Every process the stack starts runs as `PAS-<Name>.exe`
    (`stacklib/procname.py` NAMES; start Python through `procname.named`); `tests/test_procname.py` checks services.
+12. Photo search is for the owner in Open WebUI only (decision P4). Never read `photo_search.data_dir` (the private
+   index: thumbnails, keys, folder list), the owner's photo folders or Open WebUI's chats; never call the photo
+   service's search; never start an index over the owner's folders. Test with `stack.py photos selftest`, which
+   uses generated pictures only. `config/openwebui/functions/*.py` are hand-written, not generated.
 
 ## Everyday commands
 
@@ -64,10 +69,12 @@ uv run scripts/stack.py status | up | down        # native services (phoenix, li
 uv run scripts/stack.py tasks install|status|stop # edge mode: one Task Scheduler task per service (install: elevated)
 uv run scripts/stack.py smoke                     # gateway + MCP end-to-end checks
 uv run scripts/stack.py bench                     # tok/s and GPU/CPU split of the primary local model
+uv run scripts/stack.py check                     # this PC (GPU, CPU, RAM, drives, Windows): which models and features are recommended
 uv run scripts/stack.py why-routed --last 20      # routing decisions from traces
 uv run scripts/stack.py usage --days 7            # every model the stack ran (the tray's Usage tab as text)
 uv run scripts/stack.py retro --days 7            # retrospective report (then /retro in Claude Code)
-uv run scripts/stack.py dictate install|start|transcribe f.wav  # voice typing in any app (Whisper, Ctrl+Alt+D); refine selected text (Ctrl+Alt+R; style menu Ctrl+Alt+Shift+R)
+uv run scripts/stack.py dictate install|start|transcribe f.wav  # voice typing in any app (Whisper, Parakeet or Canary-Qwen, Ctrl+Alt+D); refine selected text (Ctrl+Alt+R; style menu Ctrl+Alt+Shift+R)
 uv run scripts/stack.py read-aloud install|voices|speak "text"  # optional: read selected text aloud (Kokoro on the CPU or Windows voices, Ctrl+Alt+S)
+uv run scripts/stack.py photos status|selftest     # photo search: counts only; self-test on generated pictures
 scripts/claude-local.ps1 | .sh                    # Claude Code on the local gateway (profile B)
 ```

@@ -36,6 +36,7 @@ NAMES = {
     "orchestrator": "PAS-Orchestrator",
     "comfyui": "PAS-ComfyUI",
     "kokoro": "PAS-Kokoro",
+    "photo_search": "PAS-PhotoSearch",
     "open_webui": "PAS-OpenWebUI",
     "dictation": "PAS-VoiceTyping",
     "recordings": "PAS-Recordings",   # the Whisper MCP server Claude Desktop starts

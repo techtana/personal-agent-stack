@@ -34,9 +34,10 @@ from pathlib import Path
 from . import IS_WINDOWS, REPO, features, info, paths, which
 
 # Features the installer can take off again. The local models and the gateway are what every other feature talks to.
-REMOVABLE = ("chat", "tracing", "images", "voice_typing", "read_aloud", "recordings", "openclaw")
+REMOVABLE = ("chat", "tracing", "images", "photos", "voice_typing", "read_aloud", "recordings", "openclaw")
 # The Settings switch that turns each feature off (setting id, off value as the Settings tab edits it).
 SWITCH_SETTING = {"chat": "services.open_webui", "tracing": "observability.phoenix", "images": "services.comfyui",
+                  "photos": "services.photo_search",
                   "voice_typing": "services.dictation", "read_aloud": "read_aloud.enabled"}
 TOOL_ENV = {"chat": "open-webui", "tracing": "arize-phoenix"}   # uv tool environments (config/installer.yaml)
 # Folder kinds that make a feature read as installed: deleted after everything else.
@@ -177,12 +178,16 @@ def _whisper_items(profile: dict, fid: str, keep_for: set[str]) -> list[Item]:
     """The Whisper models only this feature uses (keep_for: other features that stay installed)."""
     from .dictation.models import repo_for
 
+    from .dictation.models import speech_model
+
     shared = set().union(*(whisper_used(profile, other) for other in keep_for)) if keep_for else set()
     items = []
     for name in sorted(whisper_used(profile, fid) - shared):
         d = hf_repo_dir(profile, repo_for(name))
         if d.exists():
-            items.append(Item(f"Whisper model {name}", str(d), _gb(d), "hf"))
+            m = speech_model(name)
+            what = f"Whisper model {name}" if m.engine == "faster-whisper" else f"Speech model {m.label}"
+            items.append(Item(what, str(d), _gb(d), "hf"))
     return items
 
 
@@ -412,6 +417,22 @@ def plan(profile: dict, fid: str, status: dict | None = None) -> Removal:
                 r.notes.append("Inside ComfyUI's folder, this also deletes " + "; ".join(extra) + ".")
             r.keeps.append(f"The images you made, in {short_path(m.get('output_dir') or '')}.")
         r.notes.append("Open WebUI's image button is turned off.")
+    elif fid == "photos":
+        from . import photos
+
+        for repo, d in photos.model_dirs(profile):
+            if d.exists():
+                r.deletes.append(Item(f"{repo.split('/')[-1]} (photo search's model)", str(d), _gb(d), "hf"))
+        program = photos.program_dir(profile)
+        if program:
+            venv = program / ".venv"
+            r.deletes.append(Item("Photo search's Python environment", str(venv), _gb(venv), "venv",
+                                  media=bool(m.get("root")) and _within(venv, Path(m["root"]))))
+        index = photos.data_dir(profile)
+        r.keeps.append(f"Your private photo index (thumbnails, search data and the list of folders) in "
+                       f"{short_path(index) if index else 'its folder'}; installing it again picks it up. Delete that "
+                       "folder yourself to remove it.")
+        r.notes.append("Open WebUI's Photo search model is switched off.")
     elif fid == "voice_typing":
         from . import dictation
 
@@ -724,6 +745,16 @@ def remove(profile: dict, fid: str, report=lambda *a: None) -> str:
         for item in files + programs:   # model files first, ComfyUI's folder last
             freed += _delete_item(item, profile, report)
         notes.append("removed ComfyUI and its models" if programs else "turned image generation off")
+    elif fid == "photos":
+        from . import photos
+
+        _stop(profile, ["photo_search"])
+        _wait_released(programs, report)
+        if photos.deactivate_pipe(profile):
+            notes.append("switched off Open WebUI's Photo search model")
+        for item in files + programs:   # the models first, the environment last
+            freed += _delete_item(item, profile, report)
+        notes.append("removed photo search (its private index stays)")
     elif fid == "voice_typing":
         from . import dictation
 

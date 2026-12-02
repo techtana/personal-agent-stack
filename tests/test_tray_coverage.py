@@ -35,6 +35,7 @@ NOT_IN_TRAY = {
     "media": "folders and image defaults, chosen in the installer (media.root must be an allowed folder)",
     "agent_access": "the folders agent sessions may touch; the owner decides them (decision D-M6)",
     "claude_code": "Claude Code profile B, set up by scripts/claude-local.ps1 and .sh",
+    "autostart": "edited by each module's \"Start with the tray\" box on the Overview's Services card",
 }
 
 # Ways a file runs a model directly: (pattern, what it means).
@@ -44,7 +45,8 @@ MODEL_CALLS = (
     (r"/prompt[\"']", "queues a ComfyUI job"),
     (r"/v1/(?:chat/completions|completions|embeddings|messages|audio/|images/)", "calls a model API"),
     (r"^\s*(?:import|from)\s+(?:anthropic|openai|transformers|diffusers|sentence_transformers|onnxruntime|"
-     r"ctranslate2|faster_whisper|llama_cpp|vllm|kokoro|spacy|presidio_analyzer|torch)\b", "imports a model library"),
+     r"ctranslate2|faster_whisper|onnx_asr|transcribe_cpp|llama_cpp|vllm|kokoro|spacy|presidio_analyzer|torch)\b",
+     "imports a model library"),
     (r"InferenceSession\(", "runs an ONNX model"),
     (r"\blitellm\.a?(?:completion|embedding|transcription|image_generation|speech)\(", "calls the LiteLLM SDK"),
 )
@@ -58,13 +60,21 @@ NOT_RECORDED = {
     "scripts/stacklib/dictation/__main__.py": "imports the libraries to report their versions (dictate check); "
                                               "its transcribe command goes through engine.py, which records",
     "scripts/stacklib/media.py": "keep_alive 0 unloads Ollama models for the GPU switch; nothing runs",
+    "infrastructure/litellm/custom_auth.py": "names the gateway routes Claude's key may use; the gateway's own traces "
+                                             "count those calls",
     "scripts/stacklib/dictation/transcriptions.py": "serves /v1/audio/transcriptions for Open WebUI and decodes the "
                                                     "upload; the Whisper call goes through engine.py, which records "
                                                     "it with the caller as client",
     "scripts/stacklib/dictation/control.py": "routes /v1/audio/transcriptions to transcriptions.py; runs no model",
+    "scripts/stacklib/dictation/stt.py": "the Parakeet (onnx-asr) and Canary-Qwen (transcribe.cpp) backends; engine.py "
+                                         "calls them and records every transcription",
+    "photosearch/embed.py": "loads photo search's SigLIP 2 and DINOv2; indexer.py records each indexing batch and "
+                            "service.py each search",
+    "photosearch/gpu.py": "keep_alive 0 unloads Ollama's models before a bulk index; nothing runs",
+    "photosearch/__main__.py": "imports the libraries to report their versions (photosearch check)",
 }
 
-SOURCE_DIRS = ("scripts", "orchestrator", "infrastructure")
+SOURCE_DIRS = ("scripts", "orchestrator", "infrastructure", "photosearch")
 
 
 def _python_files() -> list[Path]:

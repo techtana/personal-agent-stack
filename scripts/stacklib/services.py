@@ -11,12 +11,41 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import IS_WINDOWS, LITELLM_DIR, REPO, TRACES_DIR, catalog, env_value, info, load_dotenv, procname, warn, which
+from . import IS_WINDOWS, LITELLM_DIR, REPO, TRACES_DIR, catalog, claude_access, env_value, info, load_dotenv, procname, warn, which
 from . import webfilter
 
-# Media services (ComfyUI, Kokoro) start before Open WebUI, which points its image and speech settings at them.
-# Voice typing (dictation) comes last: it needs only the gateway, for its cleanup.
-SERVICE_ORDER = ["phoenix", "litellm", "orchestrator", "comfyui", "kokoro", "open_webui", "dictation"]
+# Media services (ComfyUI, Kokoro) start before Open WebUI, which points its image and speech settings at them; so does
+# photo search, whose Pipe runs inside Open WebUI. Voice typing (dictation) comes last: it needs only the gateway, for
+# its cleanup.
+SERVICE_ORDER = ["phoenix", "litellm", "orchestrator", "comfyui", "kokoro", "photo_search", "open_webui", "dictation"]
+
+
+def starts_with_tray(profile: dict, svc: str) -> bool:
+    """Whether the tray starts this service when it starts (`autostart:`; anything but false counts as yes)."""
+    return (profile.get("autostart") or {}).get(svc, True) is not False
+
+
+def autostart_services(profile: dict, managed: list[str]) -> list[str]:
+    """The services the tray starts when it starts: those it manages whose box is ticked, in start order."""
+    return [s for s in managed if starts_with_tray(profile, s)]
+
+
+def set_autostart(profile: dict, svc: str, on: bool) -> None:
+    """Save "Start with the tray" for one service into machines/<HOST>.yaml (comments and other keys kept), and into
+    the profile in memory. Raises ValueError when the file does not read back the new value."""
+    import yaml
+
+    from . import profile as prof
+    from .yamledit import set_key
+
+    if svc not in SERVICE_ORDER:
+        raise ValueError(f"unknown service {svc!r}")
+    path = prof.machine_file(profile["name"])
+    text = set_key(path.read_text(encoding="utf-8"), "autostart", svc, bool(on))
+    if ((yaml.safe_load(text) or {}).get("autostart") or {}).get(svc) is not bool(on):
+        raise ValueError(f"could not write autostart.{svc} safely; edit {path.name} by hand")
+    path.write_text(text, encoding="utf-8", newline="\n")
+    profile.setdefault("autostart", {})[svc] = bool(on)
 
 # Services that are uv tools: (uv tool environment, console script). They start through the environment's own
 # Python, not the per-script launcher uv writes to ~/.local/bin. Smart App Control judges each executable by
@@ -135,6 +164,7 @@ def health_url(profile: dict, svc: str) -> str:
         "ollama": f"http://127.0.0.1:{p['ollama']}/api/version",
         "comfyui": f"http://127.0.0.1:{p['comfyui']}/system_stats",
         "kokoro": f"http://127.0.0.1:{p['kokoro']}/v1/models",
+        "photo_search": f"http://127.0.0.1:{p['photo_search']}/healthz",
         "dictation": f"http://127.0.0.1:{p['dictation']}/health",
     }[svc]
 
@@ -171,6 +201,9 @@ def commands(profile: dict) -> dict[str, dict]:
         }
     litellm_env = {**base_env, "LITELLM_MASTER_KEY": master, "TRACES_DIR": str(TRACES_DIR / "litellm"), "LITELLM_LOG": "INFO"}
     litellm_env.update(gateway_label_env(profile))
+    # Claude's own gateway key and the switch that lets it work (infrastructure/litellm/custom_auth.py)
+    litellm_env.update({claude_access.GATEWAY_KEY: env_value(claude_access.GATEWAY_KEY, dotenv),
+                        **claude_access.service_env(profile)})
     if profile["observability"].get("phoenix"):
         litellm_env.update({"OTEL_EXPORTER": "otlp_http", "OTEL_ENDPOINT": f"http://127.0.0.1:{p['phoenix']}/v1/traces", "OTEL_SERVICE_NAME": "litellm"})
     out["litellm"] = {
@@ -187,6 +220,9 @@ def commands(profile: dict) -> dict[str, dict]:
         "env": {
             **base_env,
             "ORCHESTRATOR_BEARER": env_value("ORCHESTRATOR_BEARER", dotenv),
+            # Claude's own bearer and the switch that lets it work (orchestrator/access.py)
+            claude_access.TOOLS_KEY: env_value(claude_access.TOOLS_KEY, dotenv),
+            **claude_access.service_env(profile),
             "ORCHESTRATOR_PORT": str(p["orchestrator"]),
             "LITELLM_BASE_URL": f"http://127.0.0.1:{p['litellm']}",
             "LITELLM_MASTER_KEY": master,
@@ -200,6 +236,12 @@ def commands(profile: dict) -> dict[str, dict]:
             spec = media.service_command(profile, svc, base_env)
             if spec:
                 out[svc] = spec
+    if profile["services"].get("photo_search") == "native":
+        from . import photos
+
+        spec = photos.service_command(profile)  # its own minimal environment: no .env secrets
+        if spec:
+            out["photo_search"] = spec
     if profile["services"].get("open_webui") == "native":
         out["open_webui"] = {
             "cmd": [*tool_command("open_webui"), "serve", "--host", "127.0.0.1", "--port", str(p["open_webui"])],
@@ -310,6 +352,7 @@ EXPECTED_IMAGES = {
     "open_webui": ("open-webui",),
     "comfyui": ("python",),
     "kokoro": ("python", "uv"),
+    "photo_search": ("python",),
     "dictation": ("pythonw", "python"),
 }
 EXPECTED_IMAGES = {svc: (*names, procname.NAMES[svc].lower()) for svc, names in EXPECTED_IMAGES.items()}
@@ -458,7 +501,13 @@ def start(profile: dict, services: list[str] | None = None) -> dict[str, str]:
     cmds = commands(profile)
     managed = _task_managed()
     problems: dict[str, str] = {}
-    for svc in services or [s for s in SERVICE_ORDER if s in cmds]:
+    todo = services or [s for s in SERVICE_ORDER if s in cmds]
+    if {"litellm", "orchestrator"} & set(todo):
+        try:   # the services read Claude's switch from this file on each request; write it from the profile first
+            claude_access.write_switch(profile)
+        except OSError as e:
+            warn(f"Claude's switch file: {e}; the services use the profile's value from their start")
+    for svc in todo:
         if svc not in cmds:
             problems[svc] = "not configured on this profile"
             warn(f"{svc}: {problems[svc]}")

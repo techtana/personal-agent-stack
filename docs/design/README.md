@@ -13,6 +13,7 @@ today's code; it gets a dated "Outcome" note instead.
 |---|---|---|
 | 2026-11-08 | [Read selected text aloud in every app](plans/2026-11-08-read-aloud.md) | built on branch `claude/read-aloud-highlighted-text-57ce4d`; tested with a test copy of the app and WAV output, not yet installed in the owner's voice typing app or heard through the speakers |
 | 2026-11-08 | [Voice typing that learns the owner's voice](plans/2026-11-08-dictation-learning.md) | proposed; nothing built; P1-P2 need no owner decision, P3-P5 wait on L1-L4 |
+| 2026-11-07 | [Private photo search for Open WebUI](plans/2026-11-07-photo-search.md) | built 2026-11-07, merged with the installer's feature catalog 2026-11-27 (branch `claude/personal-agent-photo-search-adac30`); self-test passes on generated pictures; not yet installed in the app, no folder of the owner's indexed |
 | 2026-11-07 | [Voice typing in every app](plans/2026-11-07-voice-typing.md) | built on branch `claude/whisper-speech-to-text-extension-99ad1f`; tested with recorded speech, not yet with a live microphone |
 | 2026-11-07 | [Refine selected text in every app](plans/2026-11-07-refine-selection.md) | built on branch `claude/ai-text-refinement-contextmenu-70d19f`; tested in test windows, a throwaway Word document and Edge, not yet in Logseq or Notion |
 | 2026-11-01 | [Multimodal stack: vision, speech, images, video with audio, music, routing per message](plans/2026-11-01-multimodal-stack.md) | proposed; nothing built; next session starts from the [handoff](../HANDOFF-2026-11-01-multimodal.md) |

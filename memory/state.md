@@ -1,6 +1,9 @@
 # Stack state (mutable; machine facts, measurements, open items)
 
-Updated: 2026-11-08 (Thai voices for read aloud, Kokoro Thai; open item 40). Before that, the same day (Mandarin
+Updated: 2026-11-27 (photo search merged with the installer's feature catalog; open item 43). Before that,
+2026-11-09 (speech models beside Whisper, and the installer's system check; open item 42). Before that,
+the same day (Claude's own keys and the tray's Claude switch; open item 41; recordings removed from this PC,
+item 37). Before that, 2026-11-08 (Thai voices for read aloud, Kokoro Thai; open item 40). Before that, the same day (Mandarin
 voices for read aloud, Kokoro v1.1-zh; open item 39). Before that, the same day
 (blocked sites for Open WebUI's web reading, and audit checks for Claude; open item 38). Before that, the same
 day (the installer's catalog in config/installer.yaml, install and remove from the tray and the
@@ -696,8 +699,10 @@ once across a session restart.
    - Recordings for Claude Desktop retired the same day, at the owner's word ("this app should not have any dependency
      with non-open source software like claude"): no installer step, option, Services row or re-registration; the
      Features card and the installer list it only while an old install is here, with Remove; `stack.py whisper` keeps
-     only `unregister`. This PC still has it (Linked, 2.4 GB in C:\media\whisper): Remove it from the tray after
-     merging, with Claude Desktop closed. Open question for the owner: the Claude Code tooling around the repository
+     only `unregister`. Removed from this PC on 2026-11-09 with the owner's OK (uninstall.remove from the installed
+     app): local-whisper is out of Claude Desktop's config (backup `.bak-20261109-020115`, unity-mcp kept),
+     C:\media\whisper is gone (2.4 GB), large-v3-turbo stays for voice typing. Claude Desktop lists the server until it
+     restarts. Open question for the owner: the Claude Code tooling around the repository
      (profile B, .claude/agents, the security audit skill) is not part of the installed app and was left as it is.
    - Read aloud in more languages, the same day, at the owner's request ("installation options for best models for
      key languages that kokoro does not cover"). A research subagent compared open text-to-speech models per
@@ -827,7 +832,139 @@ once across a session restart.
      (they use the tested pack_title/pack_note/ModelPack fields); the live tray and app (they run the installed app's
      code); a reading through the speaker button; a Thai listener's ear; text with rare names or Pali/Sanskrit words.
    - After merging: rerun install.cmd from the main checkout (it updates the app), then restart voice typing.
+41. Claude's own keys and the tray's Claude switch (2026-11-09, branch claude/desktop-capability-assessment-7f5baf).
+   Claude Code reached the gateway (profile B) and the agent tools (.mcp.json) with the stack's own keys: the master
+   key and ORCHESTRATOR_BEARER were in profile B and in `.claude/settings.local.json`, so every session here had both
+   in its environment. Now (scripts/stacklib/claude_access.py):
+   - `.env` holds Claude's own LITELLM_CLAUDE_KEY (sk-claude-...) and ORCHESTRATOR_CLAUDE_BEARER; setup makes them,
+     and `.mcp.json` reads the bearer. Claude Code's settings files get Claude's keys and lose the stack's: the
+     checkout does it when it installs the app (stack.py deploy), or `stack.py claude-access connect`. The installed
+     app keeps no path back to its checkout (tests/test_deploy.py), so its tray cannot see Claude Code's settings.
+   - The gateway checks Claude's key in a LiteLLM custom auth hook (infrastructure/litellm/custom_auth.py, config
+     `general_settings.custom_auth`): an explicit list of model routes only (LiteLLM's own "LLM route" test also
+     admits pass-through, trace, RAG and file routes), refused while `claude_access.enabled` is false; every other
+     key returns None and goes on to LiteLLM's master key check (litellm-enterprise passes None on). The config also
+     sets `custom_auth_run_common_checks: true`, because a custom_auth alone makes LiteLLM skip its common checks for
+     every key, the master key included. The orchestrator
+     checks Claude's bearer in orchestrator/access.py. Both read `<data_dir>/claude-access.json` again whenever it
+     changes; the tray writes it (Overview > Claude: Block Claude / Allow Claude; Settings > Claude), so no restart.
+   - Traces record key_alias "claude"; the Usage tab names those requests Claude Code (or Claude) whatever User-Agent
+     they send.
+   - Not covered, and said on the card: Claude Code can read `.env` and use the stack's keys, or turn the switch back
+     on (`stack.py claude-access on`, the switch file, the profile); Ollama and ComfyUI take no key. A switch file
+     that goes away after a service saw it counts as off; unclear profile values (0, "off") count as off.
+   Verified: unit tests (tests/test_claude_access.py, 800 passed in the full suite); a throwaway gateway (port 4010)
+   and orchestrator (port 8797) from the worktree with made-up keys, 26 of 26 checks: master and Claude keys list 17
+   models; Claude's key refused (403) on /model/info, /health, /key/generate, /config/yaml, /v1/traces, /rag/query and
+   /anthropic/v1/messages; /v1/messages and /v1/chat/completions with Claude's key and a chat completion with the
+   master key answered (common checks on), and the traces carried key_alias claude; switch off refused Claude's key at
+   the next request (0.01 s) on both services while the stack's keys kept working; switch on let it back. A request
+   with no key gets 500 from LiteLLM itself (its error handler imports prisma, which this install lacks; refused
+   either way, not caused by the hook). The tray card was built in a hidden window in both themes and its three
+   buttons driven with the stack stubbed. A read-only security review (subagent) found no critical or high issues;
+   fixed from it: the explicit route list, the common checks, the switch reading unclear values and a vanished file
+   as off, the switch written right after the profile in settings.apply, settings files replaced whole (temporary
+   file, re-read before the rename) and stack keys found anywhere in them reported. Left: limiting Claude's key to
+   private aliases (every alias is private today), refusing to start the orchestrator without ORCHESTRATOR_BEARER
+   (already so before), and worktree scripts no longer finding the master key in Claude Code's environment (stack
+   scripts read .env; a worktree has none). Not verified: the live tray and services (they run the installed app's
+   code), a Claude Code session through profile B or .mcp.json with the new keys.
+   Side effect on this PC (2026-11-09 02:47): a `stack.py claude-env` run from the worktree, before it was made read
+   only, appended LITELLM_CLAUDE_KEY and ORCHESTRATOR_CLAUDE_BEARER to the installed app's .env; nothing else there
+   changed, and the app's current code ignores them.
+   After merging: rerun install.cmd from the main checkout. Its deploy step adds Claude's keys to the app's .env and
+   puts them into Claude Code's settings in the checkout and its worktrees; setup then restarts the services with them.
+   Start Claude Code sessions again (they read settings.local.json at start), then check `stack.py claude-access`.
+42. Start with the tray (2026-11-18, branch claude/module-selection-startup-cbc66d). Profile section `autostart:`
+   (one true/false per service in services.SERVICE_ORDER, all true by default): the tray starts at launch only the
+   managed services whose box is ticked (services.autostart_services) and logs the ones it left stopped. Each Services
+   row the tray starts (not Local models, not read aloud inside voice typing, not a module off in Settings) has a
+   "Start with the tray" box under its name, saved into machines/<HOST>.yaml at once (services.set_autostart); it
+   changes the next start, not what runs now. An unticked module still counts as down in the tray icon. Verified: unit
+   tests (tests/test_autostart.py; 805 passed in all); the Services card built in a hidden window with services stubbed
+   (boxes shown on the four managed rows only, a click wrote `autostart: open_webui: false` to a temp machine file, the
+   box left once Open WebUI was off). Not verified: the card's look, a real tray start at login. After merging: rerun
+   install.cmd from the main checkout, then restart the tray.
 
+42. Speech models beside Whisper, and the system check (2026-11-09, branch claude/install-system-check-stt-models-176891).
+   - Speech models: config/installer.yaml `speech_to_text` lists every model voice typing offers, each with its engine.
+     NVIDIA Parakeet TDT 0.6B v3 runs through onnx-asr 0.12.0 on ONNX Runtime, on the CPU by default; NVIDIA
+     Canary-Qwen 2.5B through transcribe.cpp 0.4.1 (prebuilt CPU and Vulkan wheel) on the GPU through Vulkan; Whisper
+     as before (large-v3 was offered already). Code: stacklib/dictation/stt.py, engine.py (device choice, CPU
+     fallback, warm-up), dictation.install_engines (packages and import checks), `python -m stacklib.dictation fetch`,
+     `stack.py dictate transcribe --model`. The installer's option and the tray's Settings entry are **Speech model**;
+     picking one whose engine is missing starts the setup worker's voice typing step. Voice typing reads **Model
+     missing** until the engine is there. SenseVoice Small left out (custom licence; the owner, when asked).
+   - On this PC, with the owner's OK (2026-11-09): Parakeet v3 int8 (0.67 GB) and Canary-Qwen Q8_0 (2.8 GB) are in
+     D:\huggingface at their pinned revisions, kept for later use. Voice typing's live environment and the machine
+     profile were not changed; the throwaway test environment was deleted.
+   - Measured on this PC (6 CPU threads; Kokoro recordings of 6.6 to 31.2 s, checked word for word; each heard every
+     word but "Ollama"):
+
+     | model | device | load | 7.5 s of speech | 31.2 s | memory |
+     |---|---|---|---|---|---|
+     | Parakeet v3 int8 | CPU | 3.7 s | 0.31 s (24x) | 1.56 s (20x) | +1.1 GB RAM |
+     | Parakeet v3 int8 | CUDA (onnxruntime-gpu 1.31.1) | 4.8 s | 0.41 s (18x) | 1.63 s (19x) | +1.3 GB VRAM |
+     | Canary-Qwen Q8_0 | Vulkan | 4.5 s | 0.28 s (27x) | 1.10 s (28x) | +3.3 GB VRAM, +0.2 GB RAM |
+     | Canary-Qwen Q8_0 | CPU | 0.8 s | 3.56 s (2.1x) | 15.9 s (2.0x) | mapped file |
+
+     Canary-Qwen's first Vulkan run ever took 20.8 s (shader compilation); in the next process 0.49 s. Through voice
+     typing's pipeline (VAD and phrases): 31.2 s in 1.20 s (Parakeet) and 1.28 s (Canary-Qwen). A 94.7 s file through
+     Engine.transcribe, as Open WebUI sends it: cut into 5 pieces of 16 to 22 s at pauses; 7.3 s (Parakeet, 3.7 s of it
+     loading, 1.5% of words wrong) and 7.8 s (Canary-Qwen, 4.5 s loading, none wrong). A later run gave the same text
+     but loaded in 5.8 s and 11.1 s (the files read from D: again).
+   - System check: stacklib/syscheck.py. The installer's first page runs it when it opens (card **This PC**, the
+     table's **Fit** column, tags in the drop-downs, recommended values for choices the machine file does not set,
+     not-recommended features unticked unless installed or ticked by hand); setup's **Check this PC (drives, GPU,
+     memory)** step reuses a report under two hours old and warns about chosen values it does not recommend;
+     `stack.py check [--no-drives] [--json]`; the tray's Features card adds "recommended here" or "not recommended
+     here". Report: .run/install/system-check.json. On this PC the full check took 6 s (C: 3,020 / 1,493 MB/s, D:
+     392 / 316 MB/s) and recommended qwen3.5:9b at 32k, Whisper large-v3-turbo, images, and read aloud on the GPU;
+     Phoenix not recommended (Smart App Control).
+   - Fixed on the way: a context with no measurement was sized from a generic KV figure (the 9B at 64k: 10.4 GB); it is
+     now scaled from the model's own measured contexts (6.1 GB). The installer's table had grown past a 1024-pixel
+     screen with the new column; the Fit column holds marks only (1,003 px).
+   - Verified: unit tests (tests/test_speech_models.py, tests/test_syscheck.py and the installer window tests; the
+     numpy ones in a python.org 3.14 venv), the real engines in that venv with Smart App Control on, dictation's
+     install_engines checks there, `stack.py check` with the drive test, and renders of the installer's first page
+     (dark theme) from this worktree with this PC's status and a fresh PC's.
+   - A code review (subagent, read-only) found no must-fix issue, 6 should-fix and 6 to consider; fixed: native engine
+     errors now reach the GPU-to-CPU fallback, a failed checksum deletes the cached blob too, broken or older reports
+     read as none, Settings also starts the worker when only the model's files are missing, the owner's chat model
+     sizes the rest, a working feature's options are tagged but not changed, setup skips its drive test while the
+     page's check runs, the tray ignores reports over 30 days old, nvidia-smi fields are asked one by one, Whisper
+     small stays usable on a slow processor. Not done: scaling the engine's CPU thresholds (previews, CPU_OK_S) by
+     the processor's cores, as the check does; on a 4-core PC Parakeet's previews may cost more than they should.
+   - Not verified: a dictation in the live app with the new models (its environment has neither engine yet), the
+     Settings switch and the worker's install for real, Open WebUI's microphone with them, Whisper large-v3 (still an
+     estimate, not downloaded), Parakeet on CUDA in voice typing's own environment, the page in the light theme and at
+     150% scaling, the check on Linux and macOS, an AMD or Intel card.
+   - After merging: rerun install.cmd from the main checkout (it updates the app); the installer's first page runs
+     the check. To try a model, pick it under Speech model in the tray's Settings tab.
+
+43. Photo search (built 2026-11-07, merged with main's feature catalog 2026-11-27; branch
+   claude/personal-agent-photo-search-adac30; plan docs/design/plans/2026-11-07-photo-search.md): `photosearch/` service
+   (SigLIP 2 so400m for words and whole photos, DINOv2-with-registers base for 53 tiles per 4:3 photo, OpenCV SIFT +
+   RANSAC for exact crops), the Open WebUI Pipe `config/openwebui/functions/photo_search.py`, `stack.py photos ...`
+   (routed to the installed app; `--here` for a checkout), the tray's Photos tab and Settings, the installer feature
+   `photos` (needs the media folder and Open WebUI; the folders page asks for the private index folder), Remove (keeps
+   the index), the Storage card, a syscheck verdict, usage records (source `photo-search`), PAS-PhotoSearch.exe.
+   Only Open WebUI may search (key + the caller must own Open WebUI's listening port); no Claude access by design.
+   Installed 2026-11-07 (owner approved): `D:\media\photo-search\.venv` from python.org 3.14.7 with ComfyUI's pins
+   (torch 2.14.1+cu130, transformers 5.22.1) plus opencv-python-headless 5.0.0 and pillow-heif 1.8.1; Smart App Control
+   accepted every module. Models in D:\huggingface: siglip2-so400m-patch14-384 @e8e48729 (4.3 GB on disk),
+   dinov2-with-registers-base @a1d738cc (0.33 GB), both apache-2.0 per the HF API. Generated pictures only:
+   `photos selftest` 9/9 on cuda; 48 generated 12 MP JPEGs (2.96 MB avg), chat model not loaded: 4.0 photos/s on the
+   GPU (2.3/s before the tiles were cut on the GPU), peak 1.64 GB VRAM (budget 2.5 GB), so about 1.2 h for 17k photos
+   and 3.5 h for 50k; CPU 12.9 s per photo. 2026-11-27: RAM 0.54 GB idle, 1.8 GB after GPU indexing, 2.9 GB after a
+   word search with the text tower in bfloat16 on the CPU (4.4 GB in float32; first word search 3.6 s instead of
+   9.5 s), 3.6 GB after a photo search, peak 4.4 GB; 1.07 GB of VRAM held after a photo search; the index takes about
+   94 KB per photo. Not done: the app at %LOCALAPPDATA%\Programs\AgentStack has no photo search until install.cmd runs
+   from the main checkout after the merge (then tick Photo search in the installer); no index folder created; no
+   folder of the owner's chosen or indexed; the Pipe not provisioned into Open WebUI; `smoke --photos` not run; no
+   real photo searched; thresholds tuned only on generated pictures; crops under ~25% of a flat generated picture do
+   not verify as exact (they rank first under Same object); the Pipe's image path in Open WebUI 0.12.3 not checked in
+   a browser; the tray's Photos tab and the installer's index card seen only in renders with stubbed services.
 15. Installer (2026-11-01, branch claude/interactive-installer-paths-77aabe): `install.cmd` / `stack.py install` asks for the models
    and Python tools folders, then runs setup in a detached worker (state in `.run/install/state.json`). That day drive D:
    (USB SSD) was not connected, so OLLAMA_MODELS=D:\ollama\models broke every pull. Verified with unit tests, a render
