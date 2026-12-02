@@ -1,12 +1,21 @@
 # Stack state (mutable; machine facts, measurements, open items)
 
-Updated: 2026-11-07 (private photo search for Open WebUI built and self-tested; open item 22). Before that, 2026-11-03 (tray Hugging Face / OpenClaw rows, OpenClaw gateway setup; open item 17). Before that, 2026-10-26 evening (B-S0 spike and B2b supervisor; Phoenix blocked by Smart App Control). Before that, 2026-10-25
+Updated: 2026-11-27 (photo search merged with the installer's feature catalog; open item 43). Before that,
+2026-11-09 (speech models beside Whisper, and the installer's system check; open item 42). Before that,
+the same day (Claude's own keys and the tray's Claude switch; open item 41; recordings removed from this PC,
+item 37). Before that, 2026-11-08 (Thai voices for read aloud, Kokoro Thai; open item 40). Before that, the same day (Mandarin
+voices for read aloud, Kokoro v1.1-zh; open item 39). Before that, the same day
+(blocked sites for Open WebUI's web reading, and audit checks for Claude; open item 38). Before that, the same
+day (the installer's catalog in config/installer.yaml, install and remove from the tray and the
+installer, the tray's Overview and Settings reworked; open item 37). Before that, the same day (read aloud of selected
+text, an optional part of voice typing; open item 36). Before that,
+the same day (voice typing history kept for dictation.keep_minutes; open item 35). Before that, the same day (the installer makes an app apart from the repository; open item 32). Before that, the same day (the installer asks which features to install, with their load on this PC, and the tray's Features card; open item 30). Before that, 2026-11-08 (voice typing's cleanup prompt is a setting; open item 23). Before that, 2026-11-07 night (PAS-<Name> process names; open item 29). Before that, the same night (privacy cleanup, machine profiles local; open item 28). Before that, the same night (refine selected text in every app; open item 27). Before that, the same night (Open WebUI's microphone on voice typing's Whisper; open item 26). Before that, 2026-11-07 late evening (the Usage tab counts every model the stack runs; open item 25). Before that, 2026-11-07 (Claude security audit skill and standing identity rule; open item 24). Before that, the same day (voice typing in every app; open item 23). Before that, 2026-11-03 (tray Hugging Face / OpenClaw rows, OpenClaw gateway setup; open item 17). Before that, 2026-10-26 evening (B-S0 spike and B2b supervisor; Phoenix blocked by Smart App Control). Before that, 2026-10-25
 late evening (uv tools start through their own Python; pid files carry start times). Earlier the
 same day: default primary switched to qwen3.5:9b, and the MoE primary was benchmarked. First written 2026-10-24, when
 the on-prem session executed docs/HANDOFF-2026-10-24.md.
 Stable instructions live in AGENTS.md; durable lessons in memory/lessons.md; design in docs/ORCHESTRATOR-DESIGN.md.
 
-## Machine: SEKAIHOME (profile: machines/SEKAIHOME.yaml, class moe-12gb-32ram, primary overridden to qwen3.5:9b)
+## Reference machine (local profile machines/<HOST>.yaml, class moe-12gb-32ram, primary overridden to qwen3.5:9b)
 - Windows 11 Pro, AMD Ryzen 5 5500 (6C/12T), 32 GB DDR4-2133 (2x16), RTX 3060 12 GB (driver 610.88, ~1.0 GB idle VRAM), C: ~36 GB free after installs, D: ~788 GB free.
 - D: is a USB SSD (Micron Crucial X8); C: is an NVMe SSD (Kingston SNV3S). Model loads from D: are USB-bound.
   2026-11-01 `winsat`: D: read 41.6 MB/s (USB 2.0 link) until the owner turned the USB-C plug over, then 376 MB/s read /
@@ -30,7 +39,7 @@ Stable instructions live in AGENTS.md; durable lessons in memory/lessons.md; des
 
 ## Media: images (2026-11-04, branch claude/hf-not-working-0777b4)
 - Owner chose `D:\media` (ComfyUI, models, inputs, outputs, uv cache) and `D:\huggingface` (HF_HOME) as the only
-  folders for media tools and agent sessions; both are in `agent_access.allowed_roots` of machines/SEKAIHOME.yaml.
+  folders for media tools and agent sessions; both are in `agent_access.allowed_roots` of machines/<HOST>.yaml.
 - ComfyUI 0.44.0 (commit 56f179f6) in `D:\media\comfyui`, venv from python.org Python 3.14.7, torch 2.14.1+cu130
   (CUDA available on the RTX 3060). First `import torch` took 47 s (Smart App Control scanning the new DLLs).
 - Smart App Control refused PyAV 19.0.2 (`av\audio\frame.pyd`, CodeIntegrity 3033) and 16.0.1; 17.0.0 runs. Pinned.
@@ -52,7 +61,7 @@ Stable instructions live in AGENTS.md; durable lessons in memory/lessons.md; des
 - `local-primary` and `local-small` both serve qwen3.5:9b at num_ctx 32768 with Ollama's default load options, so all
   eight 9B deployments (primary, small, six `<dept>-local`) share one runner and never reload between tiers.
 - The class default primary, qwen3.6:35b-a3b-coding, stays on disk (22 GB on D:) but no gateway alias uses it now.
-  To bring it back as the default, delete the four override lines under `models:` in machines/SEKAIHOME.yaml and rebuild.
+  To bring it back as the default, delete the four override lines under `models:` in machines/<HOST>.yaml and rebuild.
 - `local-reviewer` still points at flint:40b-a2b, which is not pulled; no department tier routes to it.
 
 ## Services (native, `uv run scripts/stack.py up|down|status`)
@@ -223,23 +232,730 @@ once across a session restart.
    ~230-token replies, likely title/tag tasks) waited behind chat replies (NUM_PARALLEL=1), so overall was 33 tok/s.
    Traces now record `stream`, to show whether the untimed requests are the streamed ones (gateway restart needed).
    Verified: unit tests, a render of the Usage tab from the worktree with stubbed services and real traces.
-22. Photo search (2026-11-07, branch claude/personal-agent-photo-search-adac30; plan
-   docs/design/plans/2026-11-07-photo-search.md): `photosearch/` service (SigLIP 2 so400m for text and whole photos,
-   DINOv2-with-registers base for 53 tiles per 4:3 photo, OpenCV SIFT + RANSAC for exact crops), the Open WebUI Pipe
-   `config/openwebui/functions/photo_search.py`, `stack.py photos ...`, the tray's Photos tab, settings, installer step.
+22. Recordings (2026-11-05, branch claude/whisper-local-cowork-integration-820acc): faster-whisper 1.2.1 (ctranslate2
+   4.8.5, PyAV 17.0.0, cuBLAS 12.9 / cuDNN 9.28 wheels) in `D:\media\whisper\.venv` from python.org 3.14.7;
+   large-v3-turbo in `D:\huggingface`. `stack.py whisper install` registered the `local-whisper` MCP server in
+   `%APPDATA%\Claude\claude_desktop_config.json` (backup `.bak-20261105-233938`; unity-mcp kept). Verified over stdio
+   with that exact entry: four tools, GPU transcription (12 s clip 0.7 s warm, 125 s in 3.5 s, ~1.1 GB VRAM), cache,
+   job polling, refusal outside allowed_roots; unit tests 149 passed. Not verified: Claude Desktop restarted and the
+   tools used from a Cowork task, a real phone/meeting recording (only eSpeak WAVs), m4a/mp4 input, Thai.
+23. Voice typing (2026-11-07, branch claude/whisper-speech-to-text-extension-99ad1f): service `dictation`
+   (scripts/stacklib/dictation, port 8790 for health and control), a floating mic button and Ctrl+Alt+D type speech
+   into the focused app. faster-whisper 1.2.1 + CTranslate2 4.8.5 in `D:\media\dictation\.venv` (python.org 3.14;
+   every compiled module loaded under Smart App Control); large-v3-turbo from `D:\huggingface` (already cached) on the
+   GPU through Ollama's `lib\ollama\cuda_v12\cublas64_12.dll`. Load 5-8 s; 0.3 s for 3.5 s of speech, 0.6 s for
+   15 s; +1.2 GB VRAM (9.2 of 12 GB with the 9B). CPU turbo: 9.7 s for 15 s, so `cpu_model: small`. Cleanup via
+   `local-small` with `think: false` and JSON mode: 0.55-1.2 s. `services.dictation: native` is set in
+   machines/<HOST>.yaml. Verified: 39 new unit tests (180 passed in total); `stack.py dictate transcribe` on Windows
+   TTS recordings (phrases, silence stop, Thursday->Friday correction); the running app with a replayed recording
+   pasting into a Tk test window (clipboard restored) and typing live phrases. Ctrl+Alt+Space is taken here (Claude
+   desktop quick entry), hence Ctrl+Alt+D. Not verified: a live microphone and hand-pressed hotkey, the bubble's look
+   (screen capture refused), pasting into Logseq/Word/Notion, languages other than English, the tray's new row and
+   settings in the live tray. Later on 2026-11-07: the language choice covers all 100 Whisper codes through a type-to-search
+   picker (button menu and tray Settings); its filtering and keyboard choice were checked in an invisible window, its
+   look and the tray button were not.
+   Also verified: cancel, a second instance, hold-to-talk with injected Ctrl+Alt+D (live text typed at release). A
+   code review's eight findings and its clipboard-owner risk were fixed (owner window per clipboard operation; restore
+   after 1 s). At the end of the session the app was left running from the worktree (pid file in the worktree's .run).
+   2026-11-07 late evening (branch claude/voice-typing-cleanup-config-d44300): the cleanup prompt is a setting,
+   `dictation.cleanup_prompt` (`''` = the built-in text, which is unchanged), edited in the tray under Settings > Voice
+   typing > Show advanced. Apply hands it to the running app (`POST /reload`, also `stack.py dictate reload`) instead
+   of restarting it. The concise rule, the JSON reply format and the reply checks stay in code. yamledit now writes
+   multi-line text as a literal block and replaces a multi-line value whole. Verified: unit tests (`uv run --with
+   pytest pytest -q`); a render harness of the Settings tab (dark and light, closed and open, edit, save, Restore
+   default, Ctrl+Z, Tab) against a temp copy of the machine file; the app's reload in the voice typing venv; both
+   prompts on qwen3.5:9b through Ollama directly (LiteLLM was down): a custom spelling-and-digits rule held 6/6 and the
+   self-correction 6/6. Not verified: the live tray and app (they run the new code only after a restart from the main
+   checkout), and a dictation through LiteLLM with a custom prompt. At 23:00 only Ollama was up (the 9B loaded).
+24. Claude security audit (2026-11-07, branch claude/awesome-jackson-45840e): skill `.claude/skills/claude-security-audit`
+   (`scripts/audit.py`, standard library; state and reports in `%LOCALAPPDATA%\claude-security-audit`, outside every
+   repository). Baseline run on this machine: 2 high, 6 medium, 7 low, 9 info.
+   - High: identity in two committed docs; Claude can read 5 credential files.
+   - Medium: secret-file patterns not denied everywhere; no CLAUDE_CODE_SUBPROCESS_ENV_SCRUB; Desktop transcripts kept
+     forever; CLI 2.1.302 and Desktop's Claude Code 2.1.317 behind 2.1.319, which fixes four permission problems; four
+     allow rules that admit any code (`Bash(uv run *)`, two `python -c ' *` rules, a PowerShell one-liner with a
+     wildcard) in `.claude/settings.local.json` of both the main checkout and the worktree.
+   - Low: LITELLM_MASTER_KEY and ORCHESTRATOR_BEARER in plain text in that git-ignored file.
+   - OSV: no advisory for the 7 packages checked.
+
+   Fixed that day by `scrub --apply`: the Windows user name in docs/plans/AGENT-FILE-ISOLATION.md and
+   docs/knowledge/agent-file-isolation.md, and an email and two home paths in old Claude memory notes. The owner's
+   short name was removed from one note by hand. Kept on purpose: the claude.ai-synced job-search skill.
+
+   Written the same day:
+   - The standing rule in `~/.claude/CLAUDE.md` (marker `claude-security-audit:identity-rule`), and AGENTS.md rule 10.
+   - The desktop scheduled task `claude-security-audit`: Mondays at about 09:43, saved in Auto mode. Its prompt stops
+     with "not on main yet" until this branch is merged.
+
+   Not changed (reported to the owner): settings; the computer name in 45 committed files (machine profiles are named
+   after it); 3 pushed commits with the account email.
+
+   Verified:
+   - 19 unit tests, 210 passed in total, run as `uv run --with pytest python -m pytest -q`, because Smart App Control
+     blocked the pytest.exe launcher.
+   - A leak check of every output file (no identifiers, no account UUIDs).
+   - A fresh-agent run of the skill. It found nine problems, all fixed: `scrub` and `collect` disagreed on which
+     repositories they cover, and changelog lines were cut without notice.
+
+   Not verified: a scheduled run end to end (it needs the merge), and the per-checkout fix advice on a repository
+   other than this one.
+25. Usage tab for every model (2026-11-07, branch claude/usage-all-models). The tab reads gateway traces plus one record
+   per model call made elsewhere (`traces/usage/<source>/<date>.jsonl`, stacklib/usage_log.py):
+   - voice typing's Whisper (live previews re-read the phrase so far: shown under the table, not in the totals);
+   - the recordings MCP server (client Claude Desktop);
+   - ComfyUI jobs, which the tray reads from ComfyUI's GET /history each poll while it runs (high-water mark in
+     `traces/usage/comfyui/state.json`; jobs finished just before a ComfyUI restart are lost);
+   - `stack.py bench` and the warm-up (source ollama).
+   Rows show tokens, audio (x realtime) or images by kind. Gateway traces now carry data_class and location, and outside
+   API rows end in "· API". Retro, the orchestrator and smoke send User-Agent agent-stack-<id>. Open WebUI's document
+   embeddings go through the gateway on fresh installs. `stack.py usage` prints the tab. AGENTS.md rule 11 and
+   tests/test_tray_coverage.py make new services, profile sections and model calls show up in the tray.
+   On this box (30 days of real traces): qwen3.5:9b 175 requests. Also claude-sonnet-5-5, 13 requests ($0.13, Open
+   WebUI), and claude-haiku-5-5, 2 requests (orchestrator), both from before the private-only build.
+   Not counted, and named in the tab:
+   - Open WebUI's own speech-to-text: its database has audio.stt.engine "", so the chat mic runs Whisper base inside
+     Open WebUI (open item 26 moves it to voice typing's Whisper once `media provision` runs);
+   - Open WebUI's document embeddings: its database still has rag.embedding_engine "ollama", until `media provision`;
+   - Kokoro, when it runs.
+   Claude Code profile A is outside the stack.
+   A code review's seven findings were fixed:
+   - ComfyUI collection is locked and de-duplicated by job id;
+   - an odd job cannot stop the tray's poll;
+   - records keep only an error's type, and paths are scrubbed;
+   - previews are kept out of the totals;
+   - a failed write is retried, and a lost state file does not duplicate jobs;
+   - RECORDING_OFF stops programs that were already running;
+   - no embedding rows are written without LITELLM_MASTER_KEY.
+   Verified:
+   - unit tests;
+   - a hidden render of the tab built from this worktree, with copies of the main checkout's gateway traces and
+     synthetic usage records (table, tiles, chart and notes read back through Tk; no screenshot);
+   - the engine tests in the dictation venv;
+   - Segment.tokens in both Whisper venvs;
+   - the coverage test failing on a probe file.
+   Not verified: a live ComfyUI job (its history was empty), live dictation or recording records, the tab's look, and
+   Open WebUI embeddings through the gateway on this install (not provisioned).
+   After merging:
+   - restart the tray from the main checkout;
+   - Stop and Start the Voice typing row;
+   - run `stack.py whisper install` and restart Claude Desktop (recordings);
+   - run `stack.py media provision` and restart Open WebUI (embeddings);
+   - restart the orchestrator (its name in the traces).
+26. Open WebUI's microphone on voice typing's Whisper (2026-11-07, branch claude/competent-mccarthy-a81053, PR #41).
+   - Endpoint: voice typing's control port (8790) also serves an OpenAI-compatible `POST /v1/audio/transcriptions`
+     (stacklib/dictation/transcriptions.py). It takes multipart `file`, `model` (ignored), `language`, `prompt` and
+     `response_format` json|text. The Origin and Host refusals stay. Bodies may be chunked, because Open WebUI's
+     aiohttp streams the file.
+   - The key is voice typing's own bearer, DICTATION_BEARER in .env, not the gateway's master key. While voice typing
+     is off, any local program could listen on 8790 and would learn only this key. The installer generates it;
+     `media provision` appends it to an existing .env and leaves the rest of the file as it is. The app reads it on
+     each request, so a key added later works without a restart.
+   - Limits: 25 MB per upload, 30 minutes of decoded audio, one request at a time (the next waits up to 2 minutes,
+     then gets 503 busy), and 2 minutes to send the body. A refusal is answered first; the server then reads what the
+     caller still sends, so the caller sees the answer instead of a reset.
+   - No language field means detect it, as OpenAI's API does, even when dictation.language names one. Open WebUI sends
+     its user's Speech-to-Text Language when one is set.
+   - It runs on voice typing's own Engine (one model, one decode at a time). Each call is recorded under source
+     voice-typing with the client named from its User-Agent (Open WebUI).
+   - Open WebUI points at it only while `services.dictation` is native. A fresh install gets the environment
+     (AUDIO_STT_ENGINE=openai, base URL `http://127.0.0.1:8790/v1`, key, model, request format multipart).
+     `stack.py media provision` writes the same five rows into an existing database, after a backup, in one
+     transaction. Open WebUI reads them on every request, so it needs no restart.
+   - The Usage tab's "own speech-to-text" note stays while audio.stt.engine is "" and goes once the engine points at
+     voice typing. A second note names an engine or URL outside the stack.
+   - This install (read-only check that night): audio.stt.engine "", audio.stt.openai.api_base_url
+     "https://api.openai.com/v1", no key, whisper_model "base". Changing the engine alone would have sent recordings
+     to OpenAI.
+   - No ffmpeg on PATH, so Open WebUI skips its pydub conversion and forwards the browser's recording unchanged. PyAV
+     17.0.0 in the dictation venv decodes webm/opus, ogg/opus, ogg/vorbis, wav, m4a/aac, mp4/aac, mp3 and flac. Broken
+     files get a 400; a truncated webm decodes as far as it goes.
+   A security review (subagent, read-only) found no critical or high issues. It found three medium ones, all fixed:
+   - uncapped decoding: a 494 KB FLAC of digital silence declares 45 minutes, and 25 MB of it would decode to about
+     9 GB of samples;
+   - a long job holding voice typing's model;
+   - the master key reused as the endpoint's key.
+   It also found three low ones and one info. Fixed: resets on refused uploads, folder paths in the 503 message, a
+   body that trickles in, and dictation's language forced onto Open WebUI recordings. Not done:
+   - SO_EXCLUSIVEADDRUSE on the port, because on Windows it can refuse a re-bind while the port's connections are in
+     TIME_WAIT, and the tray's health check leaves those every 10 s;
+   - a limit on concurrent connections. Local programs could already hold threads before this change.
+   Verified:
+   - unit tests (309 passed), and the decoder and engine tests in the dictation venv;
+   - a throwaway server on port 8797 with the real Engine (large-v3-turbo on cuda, loaded in 5.5 s). Requests were
+     sent the way Open WebUI 0.12.3's `_transcribe_openai` sends them, from its own Python 3.11 with aiohttp 3.14.3
+     (chunked). webm, ogg, mp4, m4a, mp3 and wav each returned the spoken sentence. Each took 0.3 s warm for 4.8 s of
+     eSpeak speech, and the first took 1.1 s;
+   - "English" as a language got a 400, and Open WebUI's retry without a language worked;
+   - a wrong key got a 401 in OpenAI's error shape;
+   - the server wrote six records with client Open WebUI and device cuda, to a temp folder;
+   - after the review fixes, the same check with the decoder written here passed again. A German eSpeak recording sent
+     without a language came back as German with dictation.language "en". `bomb.flac` (45 minutes of silence) got a
+     413 in 12 ms from its header. A 90 s webm muxed live, with no duration in its header (as MediaRecorder writes it),
+     got a 413 after 0.4 s with the cap lowered to 60 s;
+   - `stack.py media provision` with the real machine profile against a synthetic Open WebUI database in a temp folder:
+     16 rows written after one backup, and the note gone.
+   Not verified: Open WebUI itself calling it, a real browser recording, and the mic in the browser. The services were
+   down, and Open WebUI's live database was not changed: `media provision` needs the owner's OK.
+   After merging:
+   - run `uv run scripts/stack.py media provision` from the main checkout. It adds DICTATION_BEARER to .env, backs up
+     webui.db, and writes the rows;
+   - restart voice typing (Stop and Start its tray row) so it serves the endpoint.
+   If voice typing is later turned off, Open WebUI's mic shows a connection error until its engine is set back to
+   Whisper (Local) in Admin Settings > Audio. Neither the tray's Voice typing switch nor provisioning undoes the rows.
+27. Refine selected text (2026-11-07, branch claude/ai-text-refinement-contextmenu-70d19f): a pencil button left of
+   the mic and Ctrl+Alt+R copy the selection of any app, have `local-primary` rewrite it in a style (7 built in, your
+   own under `refine.prompts`), check the reply, copy again to confirm the same selection and paste over it. Every
+   suggestion goes to `.run/dictation/refine-log.jsonl` (before, after, status); Revert and History are in the pencil's
+   right-click menu. Design: docs/design/plans/2026-11-07-refine-selection.md. Verified: 59 new unit tests (260 in
+   total); a test copy of the app (port 8791) with a test gateway (port 4010) refined, reverted and refused "nothing
+   selected" in a Win32 EDIT control (HTTP, injected hotkey, a real click on the pencil), in a throwaway Word document
+   over COM and in Edge textarea and contenteditable fields; the clipboard was put back every time. A code review then
+   found and the session fixed two menu bugs, an Esc stall and five smaller ones; the EDIT-control, Esc and menu runs
+   passed again afterwards, the Word and Edge runs were not repeated (the permission check refused the rerun). That evening the
+   owner's tray had stopped all its services at about 23:07, from outside this session; they were left stopped. Not
+   verified: Logseq and Notion themselves, the look of the bar and the History window, the tray's new settings group
+   live. The live app runs the new code only after the tray restarts from the main checkout.
+   2026-11-08: the owner asked for the log to be kept only temporarily. Entries now expire after
+   `refine.keep_minutes` (30; tray: Keep refine history for), are hidden at once and deleted from the file within a
+   minute (prune at start, before each entry, and every 60 s); the file goes with its last entry. Unit tests only
+   (66 in tests/test_refine.py); not yet run in the live app.
+   2026-11-08 (branch claude/text-refinement-hotkey-menu-fdb127): **Ctrl+Alt+Shift+R** (`refine.menu_hotkey`, tray:
+   Refine style menu hotkey) opens every refine style in a menu at the text caret (GetGUIThreadInfo; the mouse pointer
+   where an app draws its own caret), numbered 1-9, plus Revert. The pick refines in the window the hotkey was pressed
+   in (Refiner.start/revert take a target). A 1-pixel invisible window takes the front so the menu gets the keyboard
+   and closes on a click elsewhere; focus goes back to the app when it closes. The key was free here (RegisterHotKey
+   probe). Verified: unit tests; a harness in the voice typing venv with a stub app opened the real menu, a scripted
+   "2" key picked Fix spelling and grammar only with the right window, Esc returned focus. Not verified: the live
+   app's hotkey, the menu's look, the caret position in Word, Logseq and Notion.
+   2026-11-08 (branch claude/refine-copy-button): refine no longer puts text on the clipboard by itself. The result
+   bubble has a **Copy** button (also when nothing was replaced, and **Copy suggestion** for a rejected reply); the
+   pointer over the bubble holds it open. `refine.auto_copy` (tray: Copy refined text to the clipboard, off by default)
+   puts every refined text there, replaced or not. Not-replaced refines are logged as `skipped` and Revert still finds
+   them. Verified: unit tests (590 passed); a Tk harness in the voice typing venv (button shown, click copied and read
+   "Copied", hover paused the hide, the bubble dropped the text when it closed). Not verified: a refine in the live app.
+28. Privacy cleanup (2026-11-07, branch claude/personal-info-cleanup-0f23d8). The repository is public, and
+   it named the computer and the Windows account. Now machine profiles are local: `machines/*.yaml` except
+   `_defaults.yaml` is ignored, the installer writes the profile, and a linked worktree reads the main checkout's
+   (`profile.machine_file`). Docs say "the reference machine", `<owner>` and `machines/<HOST>.yaml`, and the generated
+   LiteLLM header no longer names the machine. `tests/test_personal_info.py` checks every file git would publish for
+   this machine's names and git email, plus words in the ignored `.personal-terms`. The stray `litellm.db*` (an Open
+   WebUI database committed 2026-10-26) is gone; it held the live LITELLM_MASTER_KEY, so the key must be rotated (.env,
+   Open WebUI's connection, `~/.openclaw/.env`). The main checkout's profile has uncommitted Settings edits, and a
+   plain pull refuses to remove it, so before pulling: copy `machines/<HOST>.yaml` out of the repository,
+   `git checkout -- machines/<HOST>.yaml`, pull, copy it back (tested on a scratch repo; `git rm --cached` first makes
+   the pull refuse instead). Not done: git history, GitHub's pull request pages and three commits' author email still
+   carry the names. Same day: 26 branches deleted on GitHub (25 merged, plus the superseded
+   multimodal-stack-planning-s1 at c5d9a7e) and 20 locally (four subagent worktrees removed; four idle session
+   worktrees detached, files kept). `claude/ux-rules-research-skill-a11269` stays for its unmerged `a8400c9`.
+29. Process names (2026-11-07, branch claude/pas-process-naming-bc10e1). Every process the stack starts runs as
+   `PAS-<Name>.exe` (stacklib/procname.py): Tray, Phoenix, LiteLLM, Orchestrator, ComfyUI, Kokoro, OpenWebUI,
+   VoiceTyping, Recordings (Whisper MCP), Supervisor (Task Scheduler), Installer (setup worker). Each is a copy of its
+   venv's base python(w).exe plus DLLs in `<venv>\pas\`, so one process replaces launcher + child interpreter. The
+   orchestrator now starts on .venv's Python directly, not `uv run`. Task Manager's Processes tab shows the file's
+   description and icon: copies get "PAS-<Name>" and the tray icon only where Smart App Control is off, because writing
+   them unsigns the file. Here (SAC on) copies stay byte-identical: Details tab, tasklist and the tray's Resources tab
+   show PAS names; the Processes tab still says "Python". A refused copy (WinError 4551) falls back to the plain command
+   and its folder stays signed-only. Tray and setup windows carry the tray icon; Start menu and login shortcuts are
+   rewritten to PAS-Tray.exe with that icon. Off switch: AGENT_STACK_PROCESS_NAMES=0 (AGENT_STACK_PROCESS_ICON=0 for
+   branding only). Verified: unit tests; a branded copy's resources read back (FileDescription, icon, unsigned; not
+   run here); a PAS-Orchestrator.exe from the worktree venv ran as one process under SAC and imported the orchestrator.
+   Not verified: the live tray and services as PAS processes, branded copies running on a machine without SAC, Linux
+   (unchanged). After merging: restart the tray through `stack.py tray` (rewrites the shortcuts), rerun
+   `stack.py whisper install` and `stack.py tasks install` if used, so their saved commands name the PAS copies.
+30. Installer features and the tray's Features card (2026-11-07, branch claude/installer-features-resources-0e9481).
+   - `stacklib/features.py` holds the catalog, the load estimates, the fit check and each feature's status, read from
+     the system. Required: local models, gateway. Optional: Open WebUI, Phoenix, images, voice typing, recordings in
+     Claude Desktop, OpenClaw.
+   - The installer's page 1 is "Which features do you want?": one row per feature with disk, GPU memory, GPU work,
+     CPU and RAM on this PC, and a box that adds up the choice. Page 2 holds the folders; the media folder shows only
+     for images or recordings.
+   - `install.save_features` writes services.open_webui, comfyui and dictation, observability.phoenix and media.root.
+     It never turns off a feature that is installed and on.
+   - New setup step `recordings`: Whisper for Claude Desktop, registered after a backup of its config.
+   - The tray's Overview has a Features card. A service row says "Not installed" when its program is missing. **Add
+     features...** (card and menu) opens the installer.
+   - `stack.py features [--details]` prints the same.
+
+   Measured for the estimates on this box (2026-11-07):
+   - uv tool environments: litellm 0.57 GB, arize-phoenix 0.54 GB, open-webui 1.94 GB;
+   - ComfyUI 16.8 GB (venv 4.5 GB, models 12.2 GB);
+   - Whisper environments: voice typing 0.25 GB, recordings 2.38 GB; large-v3-turbo is 1.62 GB in the HF cache;
+   - OpenClaw 0.50 GB;
+   - a running LiteLLM: 0.3 GB working set;
+   - qwen3.5:9b at 32k: 6,166,413,310 bytes on the GPU (5.7 GB of 2**30).
+
+   Not measured (estimates in the code): the memory of Open WebUI, Phoenix, ComfyUI (idle and after a job), voice
+   typing, the recordings server, OpenClaw, the orchestrator and the tray. Only Ollama was running that night, and
+   another LiteLLM process was up, so no service was started to measure them.
+
+   Verified:
+   - unit tests (322 passed);
+   - the installer window built hidden in tests: locked rows, the summary following the ticks, Back and Next keeping
+     the ticks, Install writing the choice and starting the plan (mocks);
+   - renders of both installer pages and the tray's Overview from this worktree, with this PC's real status and with
+     a fake fresh PC. A 700 px screen scrolls the features page and keeps the buttons in view; the scrollbar is
+     mapped (geometry checked) but does not show in the capture;
+   - `stack.py features --details` on this PC;
+   - the terminal feature question, with scripted answers and every write stubbed.
+
+   A code review's findings were fixed:
+   - a recordings entry already in Claude Desktop is never rewritten;
+   - a worktree adds none;
+   - a failed check ("Not checked") leaves the feature's switch as it is;
+   - a feature that is on but broken is ticked for repair;
+   - the page scrolls on short screens;
+   - the terminal installer re-asks after a typo;
+   - the orchestrator's row never reads "Not installed";
+   - a failed `uv tool dir` is retried;
+   - Claude Desktop's config is read even with a byte order mark;
+   - doctor's GPU baseline is capped at 2.5 GB;
+   - images with only a model missing count only that model.
+
+   Not verified:
+   - a real install run with the new page (a fresh PC, or adding a feature here);
+   - the recordings step for real (Claude Desktop's config);
+   - Add features from the live tray, which runs the main checkout's code;
+   - the terminal installer's feature question, typed by hand;
+   - Linux and macOS.
+
+   After merging, restart the tray from the main checkout.
+
+   2026-11-08, same branch: drop-downs under four features set what they install with (chat model and context,
+   image size and steps, Whisper model and hotkey for voice typing, Whisper model for recordings); the estimates follow
+   each change and `install.option_edits` writes only changed values. Seen on this PC that morning, through the
+   page: the main checkout's new local profile (written fresh after the privacy cleanup untracked the old one) had
+   no model override, so setup pulled the class default qwen3.6:35b-a3b-coding (30.9 GB) and voice typing was off; the
+   page flags the 35B as not fitting next to the other features (11.4 GB of GPU memory against 9.5 GB free), and the
+   recordings entry in Claude Desktop still points at the old D: drive ("Files missing"). Voice typing was reinstalled
+   under C:\media\dictation by then and worked. Picking qwen3.5:9b in the drop-down restores the earlier primary.
+31. GitHub account name in the security audit (2026-11-08, branch claude/dazzling-brattain-729c88): kind `owner-login`.
+   Sources: gh (local config, `gh api user` when online), a no-reply git address, `logins` in identity.local.json, and a
+   github.com origin owner only when it matches one of them or owns the current repository. `scrub` turns links to
+   the repository's own PRs and issues into `PR #N` / `issue #N` and other mentions into `<owner>`, in prose and
+   Claude's files; code and config are reported (IDENTITY-LOGIN-CODE). Verified: unit tests with a made-up login;
+   a dry run here found the 27 hits in 10 files that PR #46 then removed by hand, and `collect` also found the name in
+   Claude's own instruction files (not changed: `scrub --apply --local-only` fixes them). Not verified: a scheduled
+   run; the live scheduled task's prompt still lacks the new "GitHub account name" wording in scheduled-task.md.
+32. Installed app apart from the repository (2026-11-08, branch claude/installation-app-independence-db332c).
+   Before this, every path came from the folder the code ran from, so the installed stack's tray log, pid files,
+   `.run` data, traces, `.env`, profile, generated configs, the Start menu and login shortcuts and Claude Desktop's
+   recordings entry (its AGENT_STACK_USAGE_DIR) all lived in or pointed at the checkout. Open WebUI's database also
+   stores each upload's absolute path (`file.path`).
+   - `install.cmd` (and `stack.py install|setup` from a checkout) now runs `stack.py deploy` first
+     (stacklib/deploy.py). It copies the git-tracked files without tests/ into `%LOCALAPPDATA%\Programs\AgentStack`
+     (AGENT_STACK_HOME or `--to` override it) and builds the app's own signed `.venv`. It brings `.env`, the profile,
+     `.run` (without pids, logs, install), traces and orchestrator/data over once, only where the app has none
+     yet, and rewrites the source paths in the copied SQLite databases. Then the installer opens from the app.
+   - Before copying, deploy stops the checkout's tray and services and an earlier install's. A reinstall overwrites
+     the code and removes the files the source dropped (`.agent-stack-files.json`). It keeps the app's data and
+     `memory/`.
+   - Marker `.agent-stack-app.json`: it also records the "checkout is behind origin" warning for the app's installer.
+   - New setup step **Point Claude Desktop and start-up entries at this app**: it re-registers local-whisper when
+     its entry differs, rewrites the Linux autostart file, and warns about scheduled tasks registered from another
+     folder.
+   - `stack.py tray`, `start.cmd` and `stop.cmd` in a checkout hand over to the installed app; `--here` keeps the
+     old in-checkout behaviour for development.
+   Verified:
+   - unit tests;
+   - a copy of this worktree into a temp folder: `make_venv` built a signed `.venv` there, the copy reported
+     itself as the app, `stack.py tray --status` in the worktree handed over to it, then the temp folder was
+     deleted.
+   Not run: install.cmd end to end on this machine, because it would stop the live tray and copy the main
+   checkout's data.
+   After merging, run install.cmd from the main checkout once. Then check that the Start menu entry and the login
+   shortcut start `%LOCALAPPDATA%\Programs\AgentStack`, and that Open WebUI shows the old chats and images. Then
+   restart Claude Desktop (recordings). Delete the checkout's `.run`, `traces` and `.env` when the app works.
+33. Tray GPU card lists every model on the card (2026-11-08, branch claude/whisper-gpu-memory-44134a). It was
+   "GPU: loaded in Ollama" and asked only Ollama, so voice typing's Whisper (loaded on cuda that day, ~1.2 GB) and
+   ComfyUI's models never showed. Now "GPU: loaded models" (stacklib/gpu_models.py) adds a "Used by" column and merges
+   Ollama's /api/ps, voice typing's /health (size is the measured figure per model, shown with ~; new health fields
+   idle_s and unload_after_min give "Unloads") and ComfyUI's /system_stats torch_vram_total (listed above 256 MB).
+   Not listed: the recordings server's Whisper inside Claude Desktop (no port to ask). Verified: unit tests; rows built
+   from the live services (qwen3.5:9b 5.7 GB + whisper large-v3-turbo ~1.2 GB; nvidia-smi 9.1 of 12 GB used); the
+   card's rows rendered in a hidden Tk frame. Not verified: the live tray (restart it from the main checkout after
+   merging; restart voice typing for the Unloads column).
+34. Models folder vs the Ollama app's Model location (2026-11-08, branch claude/voice-typing-manual-command-3e6665).
+   After install.cmd the tray showed "Models missing" although `ollama list` had all three models: the new profile
+   named ~\.ollama\models, but the Ollama app's own Settings > Model location (`%LOCALAPPDATA%\Ollama\db.sqlite`) is
+   D:\ollama\models, which wins over OLLAMA_MODELS, so the pulls went to D:. Now:
+   - the Features card asks the running Ollama (/api/tags, cached 5 s) and falls back to manifests in the folder
+     Ollama really reads; a profile that differs from the app's setting shows as a warning on the row;
+   - the installer offers the app's folder first (with a note), refuses another models folder while the app setting
+     differs, and `stack.py setup` adopts it and writes it into the profile;
+   - the move step does not move models where Ollama would not read them, and the env step warns.
+   Verified: unit tests (tests/test_ollama_location.py and the full suite); on this PC, read-only, the status reads
+   Installed with the override note and the installer's default is D:\ollama\models. Not run: the installer itself.
+   This PC's profile still says ~\.ollama\models: rerun install.cmd (it now offers D:) or set the folder in Settings.
+35. Voice typing history (2026-11-08, branch claude/voice-typing-history-edd081). Each dictation that produced text
+   goes to `.run/dictation/voice-history.jsonl` (stacklib/dictation/voicelog.py, the refine log's store): app, window,
+   the transcript as heard, the text typed, status, seconds of speech. Entries expire after `dictation.keep_minutes`
+   (30; tray: Keep voice typing history for, applied through `POST /reload` without a restart) and are pruned at
+   start, before each entry and every minute, like the refine log. The mic menu's **Voice typing history...** opens
+   a window (history.VoiceHistoryWindow: heard vs typed, Copy, Type again in the app); Paste last text again and Copy
+   last text now read the newest kept entry instead of an in-memory list of 10, so they grey out on expiry.
+   Verified: unit tests (tests/test_voice_history.py, the hidden window included); `_remember`, `copy_last` and the
+   prune run in the voice typing venv against a stub app. Not verified: the live app, a real dictation, the window's
+   look. The live app runs the new code only after a restart from the main checkout (or the installed app).
+36. Read aloud (2026-11-08, branch claude/read-aloud-highlighted-text-57ce4d; design
+   docs/design/plans/2026-11-08-read-aloud.md). An optional part of the voice typing app: a speaker button right of
+   the mic (bar order pencil, mic, speaker, as the owner asked), Ctrl+Alt+S, Esc while it reads, a right-click menu
+   (pause, read it again, voice picker with a sample, speed, voice per language), a tray Settings group "Read aloud"
+   and Show/Hide speaker. `read_aloud.enabled` is off by default; the installer's feature **Read aloud (Kokoro)**
+   (requires voice typing) or `stack.py read-aloud install` adds espeakng-loader 0.2.4 and comtypes 1.4.17 to voice
+   typing's environment and downloads Kokoro-82M ONNX (pinned revision 1939ad2a) into HF_HOME.
+   - Voices: Kokoro on the CPU (fp32 default; int8 as fast, 0.3 GB instead of 0.5 GB of RAM) and Windows' SAPI and
+     OneCore voices (here only English: David, Zira, Mark). Usage records: source read-aloud, kind speech.
+   - Measured: Kokoro 3-3.5x real time on 6 threads, load 1.2-2.3 s; first speech 2.1 s cold in a test copy of the
+     app. Whisper heard the output back word for word.
+   - Already on this PC from the spike: Kokoro fp32, fp16 and int8 weights and four voices in D:\huggingface (about
+     0.6 GB); the install step fetches the rest of the voices.
+   - Verified: unit tests (58 in tests/test_read_aloud.py, one in the installer window tests; 573 in total); a test copy of
+     the app on port 8797 writing WAV files (bubble, states, pause, resume, stop, voice sample, hide and show, usage
+     records); the WinMM player with silence.
+   - Not verified: sound through the speakers; read aloud installed into C:\media\dictation and the live tray (not
+     run: it changes the live environment); a real selection read with the button or hotkey; Kokoro's other languages
+     by ear.
+   - After merging: rerun install.cmd from the main checkout and tick Read aloud (or `uv run scripts/stack.py
+     read-aloud install`), then Stop and Start the Voice typing row; the tray shows its new group after a restart.
+   - Same day, after the owner tried it (the speaker worked, the tray's Kokoro row said "Not available yet", it felt
+     slow): `read_aloud.device` auto|gpu|cpu (tray: Runs on; installer option). GPU = onnxruntime-gpu 1.31.1 (CUDA 13)
+     + nvidia-cudnn-cu13 9.28.1.4 (no deps) + Ollama's lib/ollama/cuda_v13, about 0.8 GB, added by `read-aloud
+     install` for gpu or auto on an NVIDIA PC (it stops voice typing while it swaps onnxruntime). Measured: 0.3-0.4 s
+     per sentence, 1.0 GB VRAM. DirectML failed on Kokoro's ConvTranspose. Pieces are sentence-sized and made ahead in
+     parallel (two on the CPU sharing six threads: 4.3x real time against 3.3x; one on the GPU), up to 30/60 s ahead,
+     one at a time while the CPU is over 85% busy; Kokoro loads while the selection is copied and on hover. Read it
+     again replays the last reading's audio from memory (64 MB cap), no model run. The tray's Kokoro row now shows
+     read aloud's state and carries Hide/Show speaker. Verified: unit tests (72 in tests/test_read_aloud.py, 599 in
+     total); the real Speech and Reader in a throwaway venv, sound into WAV files at real-time pace: first speech
+     0.85 s on the GPU and 1.74 s on the CPU, no gaps between the 7 pieces on either, replay made nothing. Not
+     verified: the tray row live.
+   - Same day, pauses: each sentence is its own piece, the voices' own silence is trimmed to 40 ms (Kokoro left 0.3 s
+     before and 0.4-0.7 s after each sentence), then read_aloud.pause_sentence_ms 300, pause_item_ms 600 (list items,
+     headings, table rows), pause_paragraph_ms 1000, and break_ms 1500 every break_every 5 sentences in a row within a
+     paragraph (tray: Read aloud > Show advanced). Measured in a WAV: 0.38 / 0.68 / 1.04 / 1.58 s.
+   - Found on this PC: C:\media\dictation\.venv has both onnxruntime and onnxruntime-gpu 1.31.1, the CPU build's files
+     on top, so CUDA is gone and Kokoro runs on the CPU. Cause: faster-whisper depends on `onnxruntime`, so a voice
+     typing install puts the CPU build back. Fixed in code: a mixed install counts as not installed, `read-aloud
+     install` removes the CPU build and reinstalls the GPU one, and the voice typing install restores the GPU build
+     after faster-whisper. Not run here: rerun `uv run scripts/stack.py read-aloud install` (it stops and restarts
+     voice typing).
+37. Installer catalog, install and remove, tray rework (2026-11-08, branch claude/installer-config-ui-refactor-c81bdc).
+   - Catalog: `config/installer.yaml` (read by stacklib/catalog.py) holds every version, URL and model list the
+     installer used to hard-code: the uv tool pins, Ollama's and Node.js's winget ids and pages, `openclaw@latest`,
+     the ComfyUI repository and image model files, the Whisper models and repositories, Kokoro's repository, revision,
+     variants and voices, voice typing's, read aloud's and the recordings server's package pins, the winget package
+     lists, the drop-down choices, and each feature's measured footprint. `model_catalog` moved there from
+     machines/_defaults.yaml (profile["catalog"] still has it). The derived constants were compared with the old
+     literals: identical; the regenerated winget files differ only in their header line.
+   - Remove: stacklib/uninstall.py plans (what goes, sizes, what stays) and removes a feature: Settings' switch off
+     through settings.apply (stops it, restarts what depends on it), then `uv tool uninstall` (Open WebUI, Phoenix),
+     the ComfyUI folder, voice typing's .venv, read aloud's packages (the CPU onnxruntime goes back), the recordings
+     folder and Claude Desktop's entry (backed up), `npm uninstall -g openclaw`, and Hugging Face model folders no
+     other installed feature uses. Open WebUI's microphone goes back to its own Whisper when voice typing goes, and its
+     image button off with ComfyUI. Chats, traces, images, transcripts, OpenClaw's settings and the machine profile
+     stay. Deletes are guarded (drive roots, home, the app folder, media outside allowed_roots, HF folders outside
+     hub/models--*). Ollama models: Download and Remove (refused while Settings names the model).
+   - The setup worker runs removals as steps (Plan.remove, remove_models, pull_models, only, targets; plan_steps),
+     and reads the profile again before each step. The tray's Features card has Install / Repair / Remove per feature
+     and Download / Remove per model, starts the worker for that one feature (install.start_feature, start_removal,
+     start_download), shows its step and progress, and when a run ends reads the profile again and starts what was
+     turned on. The installer's page 1 has a Remove column and "Not used by the stack, delete" for models; Apply
+     changes asks first.
+   - Tray: Services rows are named by module (Local models, Gateway, Agent tools, Chat in the browser, Trace viewer,
+     Image generation, Voice typing, Read aloud) with the program on the line below, two action columns (Open / Hide /
+     Show; Start / Stop, blank where not the stack's), one row per Ollama runner process with its pid and Unload, and a
+     Recordings row for Claude Desktop's Whisper server. The Hugging Face card became Storage (stacklib/storage.py):
+     every model, program and data folder, per drive. Settings groups are cards. Buttons have a fill and outline; the
+     destructive ones are outlined in the danger colour; confirmations name what is lost, with the safe button
+     focused (the stock "Restart Ollama?" box is gone too).
+   - Measured on this PC: storage scan 4 s (32 s with os.walk + lstat); 73.8 GB in all (Models 50.2, Programs 15.1,
+     Data 8.4; C: 35.7, D: 38.1). Not used by the stack: qwen3.6:35b-a3b-coding 22.6 GB, google/siglip2 4.6 GB and
+     facebook/dinov2 0.35 GB in D:\huggingface, the media uv cache 8.4 GB. Ollama's runner matched to its model through
+     the manifest (llama-server child of `ollama serve`, `--model <store>\blobs\sha256-...`): 52 ms per poll.
+   - Verified: unit tests (37 new in tests/test_catalog.py and tests/test_uninstall.py); renders of the tray's
+     Overview, Settings and the remove dialog in both themes, and of the installer's pages, from this worktree with
+     real read-only status and every start, stop and setup patched out; a dry run of every removal plan on this PC.
+   - Not verified: a real install, repair or removal through the worker (nothing was installed or deleted here), the
+     live tray (it runs the installed app's code), the installer's new Remove column clicked by hand, pids of the
+     stack's own services in a render (the worktree has no pid files).
+   - A code review (subagent, read-only) found no critical issue, 3 high and 8 medium ones, all fixed: removal now
+     plans and checks every folder before it changes anything (shape: ComfyUI's main.py, a venv's pyvenv.cfg, the
+     server script, hub/models--*; strictly inside an allowed root; no outputs, inputs, transcripts or HF cache
+     inside a folder that goes), waits for programs to let go, deletes the program folder last, resets Open WebUI's
+     microphone first, retries locked files, and reads Claude Desktop's config with a BOM; the tray's Install refuses
+     before writing the profile when a setup runs; an unexpected error no longer leaves every button disabled; Unload
+     acts on the model it showed; Start and Stop wait while setup owns a service; the installer no longer touches Tk
+     from a thread and always measures before it asks. Also found and fixed here: the Unload button called a function
+     that did not exist (media.unload_model).
+   - Recordings for Claude Desktop retired the same day, at the owner's word ("this app should not have any dependency
+     with non-open source software like claude"): no installer step, option, Services row or re-registration; the
+     Features card and the installer list it only while an old install is here, with Remove; `stack.py whisper` keeps
+     only `unregister`. Removed from this PC on 2026-11-09 with the owner's OK (uninstall.remove from the installed
+     app): local-whisper is out of Claude Desktop's config (backup `.bak-20261109-020115`, unity-mcp kept),
+     C:\media\whisper is gone (2.4 GB), large-v3-turbo stays for voice typing. Claude Desktop lists the server until it
+     restarts. Open question for the owner: the Claude Code tooling around the repository
+     (profile B, .claude/agents, the security audit skill) is not part of the installed app and was left as it is.
+   - Read aloud in more languages, the same day, at the owner's request ("installation options for best models for
+     key languages that kokoro does not cover"). A research subagent compared open text-to-speech models per
+     language (licences of weights and training data checked at the source); the owner then chose: offer Piper voices
+     fine-tuned from the research-only "lessac" base, marked as such; no GPU-only models for now; keep Windows' voices.
+     Built: `voice_packs` in config/installer.yaml (rhasspy/piper-voices pinned at e7229f7), a Piper engine in
+     dictation/tts.py on the existing onnxruntime and espeak-ng (no piper-tts, which is GPL-3.0, and no new package),
+     `read_aloud.packs` / `packs_dir`, More voices in the installer, Download / Remove rows under Read aloud on the
+     Features card (setup worker steps voice_packs / remove_voices), Storage rows, the Settings voice picker, and
+     auto-language picking them (Vietnamese detection added). Measured here with the real voices in read aloud's
+     environment (downloaded to a scratch folder with the owner's OK, deleted afterwards): load about 3 s; Dmitri and
+     VAIS-1000 made 3.3-3.7 s of speech in 0.14-0.15 s, Thorsten (high) 3.8 s in 0.87 s; Whisper (small, CPU) heard
+     the German sentence word for word, the Russian and Vietnamese ones with one word off each.
+     Not done: Mandarin (Kokoro v1.1-zh with misaki[zh]), Japanese (Kokoro's own voices; misaki[ja] needs mojimoji,
+     which has no Python 3.14 wheel), Thai (a Kokoro-based Thai model through FastThaiG2P) and Arabic (Nabra-82M with
+     camel-tools): each needs its own text front-end; Cantonese and Korean have only GPU-sized open models (the owner
+     said not now); Indonesian has no clean voice. Not verified: the installer's More voices and the tray's Download
+     clicked by hand, and a reading in the live app.
+   - After merging: rerun install.cmd from the main checkout (it updates the app), then restart the tray.
+   - Installer window in the tray's look (same day, branch claude/installer-ui-ux-improvements-5bb01f, on top of this
+     work): the palette, system light/dark theme and ttk styles moved from tray.py to stacklib/theme.py, which both
+     windows apply (new there: TEntry, Good/Card.Head labels, greyed disabled checkboxes). The installer names its
+     three steps at the top (Features, Folders, Install), draws cards, has one accent primary button per page and the
+     danger outline on Remove and apply. Page 1: hairlines between features, the status column coloured only for
+     state (green working, amber/red to look at), the detail card held at its tallest height (no jump while the
+     pointer moves) and set beside Your choice, its load one fact per line. Page 2: folder checks marked ✓/✗ as well
+     as coloured, and a **What happens next** card. Progress: one bar for the whole run, a line with the step, its
+     percentage or elapsed time, a themed log card, and after the run **Open chat** (Open WebUI on) or **Change
+     choices and run again** as the primary button. Verified: unit tests (2 new); renders of every page, the remove
+     confirmation, and a running and a failed progress page, in both themes, from the worktree with writes and setup
+     patched out. Not verified: the live installer, a 150% display, keyboard traversal by hand.
+
+38. Blocked sites (2026-11-08, branch claude/ban-insecure-web-search-a6dc77). Open WebUI is the stack's one web reader
+   (its web search, pasted links, its fetch tool), and stacklib/webfilter.py fills both of its filters from
+   policy/web-filter.yaml and the profile's `web_filter:` section (on by default; installer feature **Blocked sites (web
+   filter)**, setup step `web_filter`, tray Settings > Blocked sites, `stack.py web-filter`).
+   - Lists, in fill order: your own sites; request catchers and tunnels (40, shipped); people-search and data brokers
+     (38, shipped); Phishing Army (downloaded daily, 144,330 sites on 2026-11-08, 124,201 after subdomains fold into
+     their parents and the `keep:` platforms drop out); Hagezi TIF mini (~190,000, off). URLhaus's public hostfile
+     answers 410 Gone, so it is not used. Phishing Army listed docs.google.com whole, hence `keep:`.
+   - Page-fetch filter: WEB_FETCH_FILTER_LIST, read at Open WebUI's start, about 24,000 characters (1,219 sites here).
+     Web search filter: config row `web.search.domain.filter_list`, read on every search, up to web_filter.max_sites
+     (25,000), rewritten by the tray every 10 minutes without a restart; entries the owner added in Open WebUI's admin
+     page are kept. Every entry starts with "!" (an entry without it is an allow-list).
+   - Measured with Open WebUI 0.12.3's own matcher: 0.83 s per search at 25,000 sites with 5 results, 1.67 s at 50,000,
+     4.09 s at 124,279. So only about a fifth of the phishing list fits the search filter by default.
+   - Claude side, report only (rule 9): /claude-security-audit gained WEB-BLOCKLIST-RULES (Claude Code WebFetch deny
+     rules missing for the list in %LOCALAPPDATA%\claude-security-audit\blocked-sites.txt, which the stack writes),
+     WEB-DNS (protective resolver on the adapters that are up) and WEB-SERVER-SIDE (Claude's web search runs on
+     Anthropic's servers). `stack.py web-filter export` writes the deny rules (`WebFetch(domain:x)` plus
+     `WebFetch(domain:*.x)`, per code.claude.com/docs/en/permissions) and a Chrome URLBlocklist .reg file; the owner
+     applies both.
+   - This PC: no protective DNS on its adapters (read-only check that day).
+   Verified: unit tests (tests/test_webfilter.py and the audit's WebFilter tests); a real Phishing Army download into
+   the worktree's .run; the search-row sync on a temp copy of the installed app's webui.db (25,000 entries in 0.48 s,
+   a second run unchanged, an owner entry kept, off cleared only the stack's); Open WebUI's own validate_url with the
+   generated environment refused x.webhook.site and spokeo.com and allowed github.com and wikipedia.org; `audit.py
+   collect --offline` with its state in a temp folder read the stack's 78-site list and reported WEB-BLOCKLIST-RULES
+   (78 sites reachable), WEB-DNS low and WEB-SERVER-SIDE, its PowerShell DNS command included.
+   Not verified: the live tray and Open WebUI with the filter (the installed app runs the old code until install.cmd
+   is rerun), a web search through Open WebUI (web search is still off, M6), the Settings group's look, the .reg
+   import into Chrome.
+   After merging: rerun install.cmd from the main checkout (the setup step downloads the lists), then consider
+   protective DNS for this PC.
+39. Mandarin voices for read aloud (2026-11-08, branch claude/jovial-hodgkin-d60cf7, on top of the Piper voices in
+   item 37). Kokoro v1.1-zh (onnx-community/Kokoro-82M-v1.1-zh-ONNX at 6cc0f0d, Apache-2.0) is the voice set
+   `kokoro-zh` in read_aloud.packs, beside the Piper voices: More voices in the installer, Download / Remove on the
+   Features card (setup worker steps voice_packs / remove_voices). Download installs misaki[zh] 0.9.4 and its
+   dictionaries (jieba, pypinyin, pypinyin-dict, cn2an, proces, ordered-set, addict, regex 2026.9.29; 131 MB) into
+   voice typing's environment, checks that they load, then fetches the weights read_aloud.kokoro names (fp32 339 MB,
+   int8 127 MB, sha256 checked), the tokenizer and 8 voices into the HF cache. Remove uninstalls the packages (voice
+   typing stopped and started around it), then deletes the cache folder. tts.KokoroZh is a second Kokoro engine
+   (same GPU, fallback and idle unload); misaki loads in a thread beside the ONNX session. Voices: kokoro-zh:zf_003
+   (default for Chinese), zf_092, zf_088, zf_006, zm_031, zm_037, zm_013, zm_061, shown as "Voice 003 (Chinese,
+   Mandarin, female)".
+   - Smart App Control: misaki[zh] installed from wheels (jieba is source only; uv built its pure-Python wheel) in a
+     throwaway python.org 3.14 venv and imported; regex's `_regex.pyd` loaded (2026.11.8, published that day, and
+     2026.9.29, the pinned one). misaki declares Python <3.13; uv ignores that bound.
+   - On this PC, with the owner's OK (2026-11-08): the misaki packages are installed in C:\media\dictation\.venv, and
+     the model (fp32 and int8) with all 103 voices is in D:\huggingface (497 MB; the stack uses 8 voices). The machine
+     profile was not changed (read_aloud.packs does not name kokoro-zh); the tray shows the set as installed.
+   - Voices chosen by a Whisper large-v3-turbo round trip of all 100 Mandarin voices: 4 plain sentences (all 100
+     right, 97 with no pinyin syllable wrong), then 6 harder ones (tongue twister, polyphones, long sentences: 45 with
+     no syllable wrong); ranked by syllable errors, character errors, then Whisper's log-probability. zf_001,
+     upstream's sample voice, came last of the female voices. Every voice read 上调 as shàng diào (a pypinyin
+     reading, not the voice).
+   - Measured through read aloud's own code (tts.Speech, 22.8 s of speech in 4 pieces, one at a time): load 2.1 s on
+     the CPU, 2.2 s on the GPU (4.0 and 3.6 s before misaki loaded in parallel); fp32 3.2x real time on 6 CPU threads,
+     int8 the same; GPU 10x (0.46-0.56 s per sentence after the first); working set +0.87 GB (fp32) / +0.69 GB (int8)
+     with misaki's dictionaries; +658 MiB of GPU memory. First cold load right after the install: misaki took 10 s
+     (Smart App Control checking the new files), 1.3 s after that.
+   - Verified: unit tests (tests/test_kokoro_zh.py: 31 here, 3 engine tests in voice typing's environment); a test
+     copy of the voice typing app (port 8797, machines/zhtest.yaml, speech into a WAV) read a Chinese selection from
+     a Win32 EDIT window: auto-language took Voice 003 over the chosen af_heart, 72 characters in 3 pieces, 16.8 s of
+     speech made in 2.4 s on the GPU after a 3.9 s load; `stack.py dictate transcribe ... --style verbatim --mode
+     live --device cpu` gave the text back word for word except 新芽 as its homophone 心牙, and "Python" inside
+     Chinese came back as 派分. Renders of the tray's Features card (the Mandarin row, its Remove confirmation) and of
+     the installer's More voices, with every write and setup patched out.
+   - Not verified: Download and Remove through the setup worker for real (the packages and files were put in place by
+     hand, so the worker's install_zh and the removal ran only in unit tests); the live tray and app (they run the
+     installed app's code); Traditional Chinese text; a listener's ear.
+   - After merging: rerun install.cmd from the main checkout (it updates the app), then restart voice typing.
+40. Thai voices for read aloud (2026-11-08, branch claude/kokoro-thai, on top of item 39). kunato/wayu-kokoro-thai-v1
+   at abf63dc (Apache-2.0; training speech distilled from OmniVoice, CC-BY-NC, offered marked at the owner's choice)
+   is the voice set `kokoro-th`. Download installs pythainlp 5.4.0, tltk 1.11 and tzdata 2026.6 with --no-deps
+   (101 MB, pure Python) into voice typing's environment, checks the Thai front-end loads, then fetches the three ONNX
+   graphs, onnx_manifest.json, source_params.npz and styles.npz (326 MB, every sha256 checked) into the HF cache.
+   tts.KokoroTh (on a shared OwnFrontEnd base with KokoroZh) runs the graphs with the harmonic source in numpy
+   (thai/model.py); the front-end is stacklib/dictation/thai (adapted from the bundle, Apache-2.0). speak.ModelPack
+   now describes both Kokoro sets; the zh_* names are wrappers.
+   - On this PC (2026-11-08, through dictation.install_th, the worker's own path): the packages are in
+     C:\media\dictation\.venv and the model is in D:\huggingface. The machine profile was not changed
+     (read_aloud.packs does not name kokoro-th); installed_packs reports kokoro-zh and kokoro-th.
+   - Measured through tts.Speech (2026-11-08, 8 pieces, 2 voices): CPU load 2.5 s, 3.2-3.5x real time on 6 threads, working set
+     +0.75 GiB; GPU load 2.6-4.0 s, 11-13x real time (0.24-0.36 s a sentence), +1,055 MiB of GPU memory. Before the
+     regex cache, tltk took 0.3-1.2 s a sentence (2.3x CPU, 5.5x GPU end to end); after, 30-105 ms.
+   - Whisper large-v3-turbo round trip (2026-11-08): 12 voices x 8 plain sentences, 3.1-4.9% character errors (prototype in a
+     throwaway python.org 3.14 venv with Smart App Control on); mixed Thai-English sentences and numbers through the
+     real engine read right (Whisper writes digits where the front-end says Thai number words, so their CER is not 0).
+   - tltk loaded without its dependencies gives the same th2ipa as the full tltk (Python 3.11, scikit-learn 1.2.2,
+     numpy<2, pandas 2.2) on 4,004 inputs, before and after the regex cache.
+   - Verified: unit tests (tests/test_kokoro_th.py: 31 here, 7 more in voice typing's environment, where the Mandarin
+     engine tests and test_read_aloud also pass: 161); `python -m stacklib.dictation speak --list` lists the 12
+     voices, and `speak --voice kokoro-th:m_mid_warm --out` read a mixed sentence on the GPU; a render of the
+     installer's More voices row and footnote.
+   - Not verified: Remove for real (unit tests only); the tray's Features card and its Remove confirmation rendered
+     (they use the tested pack_title/pack_note/ModelPack fields); the live tray and app (they run the installed app's
+     code); a reading through the speaker button; a Thai listener's ear; text with rare names or Pali/Sanskrit words.
+   - After merging: rerun install.cmd from the main checkout (it updates the app), then restart voice typing.
+41. Claude's own keys and the tray's Claude switch (2026-11-09, branch claude/desktop-capability-assessment-7f5baf).
+   Claude Code reached the gateway (profile B) and the agent tools (.mcp.json) with the stack's own keys: the master
+   key and ORCHESTRATOR_BEARER were in profile B and in `.claude/settings.local.json`, so every session here had both
+   in its environment. Now (scripts/stacklib/claude_access.py):
+   - `.env` holds Claude's own LITELLM_CLAUDE_KEY (sk-claude-...) and ORCHESTRATOR_CLAUDE_BEARER; setup makes them,
+     and `.mcp.json` reads the bearer. Claude Code's settings files get Claude's keys and lose the stack's: the
+     checkout does it when it installs the app (stack.py deploy), or `stack.py claude-access connect`. The installed
+     app keeps no path back to its checkout (tests/test_deploy.py), so its tray cannot see Claude Code's settings.
+   - The gateway checks Claude's key in a LiteLLM custom auth hook (infrastructure/litellm/custom_auth.py, config
+     `general_settings.custom_auth`): an explicit list of model routes only (LiteLLM's own "LLM route" test also
+     admits pass-through, trace, RAG and file routes), refused while `claude_access.enabled` is false; every other
+     key returns None and goes on to LiteLLM's master key check (litellm-enterprise passes None on). The config also
+     sets `custom_auth_run_common_checks: true`, because a custom_auth alone makes LiteLLM skip its common checks for
+     every key, the master key included. The orchestrator
+     checks Claude's bearer in orchestrator/access.py. Both read `<data_dir>/claude-access.json` again whenever it
+     changes; the tray writes it (Overview > Claude: Block Claude / Allow Claude; Settings > Claude), so no restart.
+   - Traces record key_alias "claude"; the Usage tab names those requests Claude Code (or Claude) whatever User-Agent
+     they send.
+   - Not covered, and said on the card: Claude Code can read `.env` and use the stack's keys, or turn the switch back
+     on (`stack.py claude-access on`, the switch file, the profile); Ollama and ComfyUI take no key. A switch file
+     that goes away after a service saw it counts as off; unclear profile values (0, "off") count as off.
+   Verified: unit tests (tests/test_claude_access.py, 800 passed in the full suite); a throwaway gateway (port 4010)
+   and orchestrator (port 8797) from the worktree with made-up keys, 26 of 26 checks: master and Claude keys list 17
+   models; Claude's key refused (403) on /model/info, /health, /key/generate, /config/yaml, /v1/traces, /rag/query and
+   /anthropic/v1/messages; /v1/messages and /v1/chat/completions with Claude's key and a chat completion with the
+   master key answered (common checks on), and the traces carried key_alias claude; switch off refused Claude's key at
+   the next request (0.01 s) on both services while the stack's keys kept working; switch on let it back. A request
+   with no key gets 500 from LiteLLM itself (its error handler imports prisma, which this install lacks; refused
+   either way, not caused by the hook). The tray card was built in a hidden window in both themes and its three
+   buttons driven with the stack stubbed. A read-only security review (subagent) found no critical or high issues;
+   fixed from it: the explicit route list, the common checks, the switch reading unclear values and a vanished file
+   as off, the switch written right after the profile in settings.apply, settings files replaced whole (temporary
+   file, re-read before the rename) and stack keys found anywhere in them reported. Left: limiting Claude's key to
+   private aliases (every alias is private today), refusing to start the orchestrator without ORCHESTRATOR_BEARER
+   (already so before), and worktree scripts no longer finding the master key in Claude Code's environment (stack
+   scripts read .env; a worktree has none). Not verified: the live tray and services (they run the installed app's
+   code), a Claude Code session through profile B or .mcp.json with the new keys.
+   Side effect on this PC (2026-11-09 02:47): a `stack.py claude-env` run from the worktree, before it was made read
+   only, appended LITELLM_CLAUDE_KEY and ORCHESTRATOR_CLAUDE_BEARER to the installed app's .env; nothing else there
+   changed, and the app's current code ignores them.
+   After merging: rerun install.cmd from the main checkout. Its deploy step adds Claude's keys to the app's .env and
+   puts them into Claude Code's settings in the checkout and its worktrees; setup then restarts the services with them.
+   Start Claude Code sessions again (they read settings.local.json at start), then check `stack.py claude-access`.
+42. Start with the tray (2026-11-18, branch claude/module-selection-startup-cbc66d). Profile section `autostart:`
+   (one true/false per service in services.SERVICE_ORDER, all true by default): the tray starts at launch only the
+   managed services whose box is ticked (services.autostart_services) and logs the ones it left stopped. Each Services
+   row the tray starts (not Local models, not read aloud inside voice typing, not a module off in Settings) has a
+   "Start with the tray" box under its name, saved into machines/<HOST>.yaml at once (services.set_autostart); it
+   changes the next start, not what runs now. An unticked module still counts as down in the tray icon. Verified: unit
+   tests (tests/test_autostart.py; 805 passed in all); the Services card built in a hidden window with services stubbed
+   (boxes shown on the four managed rows only, a click wrote `autostart: open_webui: false` to a temp machine file, the
+   box left once Open WebUI was off). Not verified: the card's look, a real tray start at login. After merging: rerun
+   install.cmd from the main checkout, then restart the tray.
+
+42. Speech models beside Whisper, and the system check (2026-11-09, branch claude/install-system-check-stt-models-176891).
+   - Speech models: config/installer.yaml `speech_to_text` lists every model voice typing offers, each with its engine.
+     NVIDIA Parakeet TDT 0.6B v3 runs through onnx-asr 0.12.0 on ONNX Runtime, on the CPU by default; NVIDIA
+     Canary-Qwen 2.5B through transcribe.cpp 0.4.1 (prebuilt CPU and Vulkan wheel) on the GPU through Vulkan; Whisper
+     as before (large-v3 was offered already). Code: stacklib/dictation/stt.py, engine.py (device choice, CPU
+     fallback, warm-up), dictation.install_engines (packages and import checks), `python -m stacklib.dictation fetch`,
+     `stack.py dictate transcribe --model`. The installer's option and the tray's Settings entry are **Speech model**;
+     picking one whose engine is missing starts the setup worker's voice typing step. Voice typing reads **Model
+     missing** until the engine is there. SenseVoice Small left out (custom licence; the owner, when asked).
+   - On this PC, with the owner's OK (2026-11-09): Parakeet v3 int8 (0.67 GB) and Canary-Qwen Q8_0 (2.8 GB) are in
+     D:\huggingface at their pinned revisions, kept for later use. Voice typing's live environment and the machine
+     profile were not changed; the throwaway test environment was deleted.
+   - Measured on this PC (6 CPU threads; Kokoro recordings of 6.6 to 31.2 s, checked word for word; each heard every
+     word but "Ollama"):
+
+     | model | device | load | 7.5 s of speech | 31.2 s | memory |
+     |---|---|---|---|---|---|
+     | Parakeet v3 int8 | CPU | 3.7 s | 0.31 s (24x) | 1.56 s (20x) | +1.1 GB RAM |
+     | Parakeet v3 int8 | CUDA (onnxruntime-gpu 1.31.1) | 4.8 s | 0.41 s (18x) | 1.63 s (19x) | +1.3 GB VRAM |
+     | Canary-Qwen Q8_0 | Vulkan | 4.5 s | 0.28 s (27x) | 1.10 s (28x) | +3.3 GB VRAM, +0.2 GB RAM |
+     | Canary-Qwen Q8_0 | CPU | 0.8 s | 3.56 s (2.1x) | 15.9 s (2.0x) | mapped file |
+
+     Canary-Qwen's first Vulkan run ever took 20.8 s (shader compilation); in the next process 0.49 s. Through voice
+     typing's pipeline (VAD and phrases): 31.2 s in 1.20 s (Parakeet) and 1.28 s (Canary-Qwen). A 94.7 s file through
+     Engine.transcribe, as Open WebUI sends it: cut into 5 pieces of 16 to 22 s at pauses; 7.3 s (Parakeet, 3.7 s of it
+     loading, 1.5% of words wrong) and 7.8 s (Canary-Qwen, 4.5 s loading, none wrong). A later run gave the same text
+     but loaded in 5.8 s and 11.1 s (the files read from D: again).
+   - System check: stacklib/syscheck.py. The installer's first page runs it when it opens (card **This PC**, the
+     table's **Fit** column, tags in the drop-downs, recommended values for choices the machine file does not set,
+     not-recommended features unticked unless installed or ticked by hand); setup's **Check this PC (drives, GPU,
+     memory)** step reuses a report under two hours old and warns about chosen values it does not recommend;
+     `stack.py check [--no-drives] [--json]`; the tray's Features card adds "recommended here" or "not recommended
+     here". Report: .run/install/system-check.json. On this PC the full check took 6 s (C: 3,020 / 1,493 MB/s, D:
+     392 / 316 MB/s) and recommended qwen3.5:9b at 32k, Whisper large-v3-turbo, images, and read aloud on the GPU;
+     Phoenix not recommended (Smart App Control).
+   - Fixed on the way: a context with no measurement was sized from a generic KV figure (the 9B at 64k: 10.4 GB); it is
+     now scaled from the model's own measured contexts (6.1 GB). The installer's table had grown past a 1024-pixel
+     screen with the new column; the Fit column holds marks only (1,003 px).
+   - Verified: unit tests (tests/test_speech_models.py, tests/test_syscheck.py and the installer window tests; the
+     numpy ones in a python.org 3.14 venv), the real engines in that venv with Smart App Control on, dictation's
+     install_engines checks there, `stack.py check` with the drive test, and renders of the installer's first page
+     (dark theme) from this worktree with this PC's status and a fresh PC's.
+   - A code review (subagent, read-only) found no must-fix issue, 6 should-fix and 6 to consider; fixed: native engine
+     errors now reach the GPU-to-CPU fallback, a failed checksum deletes the cached blob too, broken or older reports
+     read as none, Settings also starts the worker when only the model's files are missing, the owner's chat model
+     sizes the rest, a working feature's options are tagged but not changed, setup skips its drive test while the
+     page's check runs, the tray ignores reports over 30 days old, nvidia-smi fields are asked one by one, Whisper
+     small stays usable on a slow processor. Not done: scaling the engine's CPU thresholds (previews, CPU_OK_S) by
+     the processor's cores, as the check does; on a 4-core PC Parakeet's previews may cost more than they should.
+   - Not verified: a dictation in the live app with the new models (its environment has neither engine yet), the
+     Settings switch and the worker's install for real, Open WebUI's microphone with them, Whisper large-v3 (still an
+     estimate, not downloaded), Parakeet on CUDA in voice typing's own environment, the page in the light theme and at
+     150% scaling, the check on Linux and macOS, an AMD or Intel card.
+   - After merging: rerun install.cmd from the main checkout (it updates the app); the installer's first page runs
+     the check. To try a model, pick it under Speech model in the tray's Settings tab.
+
+43. Photo search (built 2026-11-07, merged with main's feature catalog 2026-11-27; branch
+   claude/personal-agent-photo-search-adac30; plan docs/design/plans/2026-11-07-photo-search.md): `photosearch/` service
+   (SigLIP 2 so400m for words and whole photos, DINOv2-with-registers base for 53 tiles per 4:3 photo, OpenCV SIFT +
+   RANSAC for exact crops), the Open WebUI Pipe `config/openwebui/functions/photo_search.py`, `stack.py photos ...`
+   (routed to the installed app; `--here` for a checkout), the tray's Photos tab and Settings, the installer feature
+   `photos` (needs the media folder and Open WebUI; the folders page asks for the private index folder), Remove (keeps
+   the index), the Storage card, a syscheck verdict, usage records (source `photo-search`), PAS-PhotoSearch.exe.
    Only Open WebUI may search (key + the caller must own Open WebUI's listening port); no Claude access by design.
    Installed 2026-11-07 (owner approved): `D:\media\photo-search\.venv` from python.org 3.14.7 with ComfyUI's pins
    (torch 2.14.1+cu130, transformers 5.22.1) plus opencv-python-headless 5.0.0 and pillow-heif 1.8.1; Smart App Control
-   accepted every module. Models in D:\huggingface: siglip2-so400m-patch14-384 @e8e48729 (4.58 GB), dinov2-with-registers-base
-   @a1d738cc (0.35 GB), both apache-2.0 per the HF API. `photos selftest` 9/9 on cuda (generated pictures only).
-   Bench on 48 generated 12 MP JPEGs (2.96 MB avg), chat model not loaded: 4.0 photos/s on the GPU after the tiles
-   were cut on the GPU (2.3/s before), peak 1.64 GB VRAM (budget 2.5 GB); estimate 1.2 h for 17k photos, 3.5 h for 50k.
-   CPU: 12.9 s per photo. Text query 0.3 s warm (2.2 s first, text tower loads on the CPU); photo query ~1 s warm
-   (~4 s first). Not done: services.photo_search is still off; D:\photo-index not created (the service creates it on
-   first start); no folders chosen; the Pipe not provisioned into Open WebUI; `smoke --photos` not run; no real photo
-   searched; thresholds tuned only on generated pictures; crops under ~25% of a flat generated picture do not verify
-   as exact (they rank first under Same object); the Pipe's image path in Open WebUI 0.12.3 not checked in a browser.
-   Open WebUI's data (chats, uploaded query photos, the Pipe's valves) still sits in .run/open-webui in the repo.
+   accepted every module. Models in D:\huggingface: siglip2-so400m-patch14-384 @e8e48729 (4.3 GB on disk),
+   dinov2-with-registers-base @a1d738cc (0.33 GB), both apache-2.0 per the HF API. Generated pictures only:
+   `photos selftest` 9/9 on cuda; 48 generated 12 MP JPEGs (2.96 MB avg), chat model not loaded: 4.0 photos/s on the
+   GPU (2.3/s before the tiles were cut on the GPU), peak 1.64 GB VRAM (budget 2.5 GB), so about 1.2 h for 17k photos
+   and 3.5 h for 50k; CPU 12.9 s per photo. 2026-11-27: RAM 0.54 GB idle, 1.8 GB after GPU indexing, 2.9 GB after a
+   word search with the text tower in bfloat16 on the CPU (4.4 GB in float32; first word search 3.6 s instead of
+   9.5 s), 3.6 GB after a photo search, peak 4.4 GB; 1.07 GB of VRAM held after a photo search; the index takes about
+   94 KB per photo. Not done: the app at %LOCALAPPDATA%\Programs\AgentStack has no photo search until install.cmd runs
+   from the main checkout after the merge (then tick Photo search in the installer); no index folder created; no
+   folder of the owner's chosen or indexed; the Pipe not provisioned into Open WebUI; `smoke --photos` not run; no
+   real photo searched; thresholds tuned only on generated pictures; crops under ~25% of a flat generated picture do
+   not verify as exact (they rank first under Same object); the Pipe's image path in Open WebUI 0.12.3 not checked in
+   a browser; the tray's Photos tab and the installer's index card seen only in renders with stubbed services.
 15. Installer (2026-11-01, branch claude/interactive-installer-paths-77aabe): `install.cmd` / `stack.py install` asks for the models
    and Python tools folders, then runs setup in a detached worker (state in `.run/install/state.json`). That day drive D:
    (USB SSD) was not connected, so OLLAMA_MODELS=D:\ollama\models broke every pull. Verified with unit tests, a render

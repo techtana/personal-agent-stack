@@ -32,6 +32,11 @@ from .gpu import GpuGate
 from .search import Items
 from .vectors import Store
 
+try:   # scripts/ is on PYTHONPATH when the stack starts the service (stacklib/photos.py); the self-test runs without it
+    from stacklib import usage_log
+except ImportError:
+    usage_log = None
+
 DECODE_WORKERS = 4
 
 
@@ -58,6 +63,8 @@ class Indexer(threading.Thread):
         self.error = ""
         self.blocked = ""   # set when the index cannot be used with these models (dimension mismatch)
         self.online: list[str] = []  # serials of the volumes connected now
+        # The models as the Usage tab names them: SigLIP 2 for the whole photo, DINOv2 for its tiles.
+        self.model_names = (f"{settings.text_model.split('/')[-1]} + {settings.region_model.split('/')[-1]}")
 
     # ---------------------------------------------------------------- control
     def request_scan(self) -> None:
@@ -188,14 +195,21 @@ class Indexer(threading.Thread):
             return
         body = {"model": self.s.warm_model, "prompt": "", "keep_alive": self.s.keep_alive or "4h",
                 "options": dict(self.s.warm_options)}
+        t = time.time()
         try:
             req = urllib.request.Request(f"{self.s.ollama_url}/api/generate", data=json.dumps(body).encode(),
                                          headers={"Content-Type": "application/json"})
             with urllib.request.urlopen(req, timeout=600):
                 pass
             self.log(f"[gpu] loaded {self.s.warm_model} again")
+            ok = True
         except OSError:
             self.log("[gpu] could not load the chat model again; the next chat loads it")
+            ok = False
+        if usage_log:   # the tray's Usage tab counts this load of the chat model
+            usage_log.record("photo-search", self.s.warm_model, "load", client=self.s.usage_client or "Photo search",
+                             status="success" if ok else "failure", latency_ms=(time.time() - t) * 1000,
+                             detail={"why": "after indexing"})
 
     def _index(self, device: str, pending: int) -> None:
         self.online = list(scanner.mounted_volumes())
@@ -256,6 +270,7 @@ class Indexer(threading.Thread):
             return row, digest, None, f"failed: {type(e).__name__}: {e}"
 
     def _batch(self, rows: list[FileRow], device: str, pool, sig_batch: int, tile_batch: int) -> None:
+        t_batch = time.time()
         mounted = scanner.mounted_volumes()
         decoded = list(pool.map(lambda r: self._read(r, mounted), rows))
         errors: list[str] = []
@@ -311,6 +326,11 @@ class Indexer(threading.Thread):
         self.items.extend(item_rows)
         self.items.set_live(self.catalog.live_contents())
         self.run_done += len(rows)
+        if usage_log:   # one record per batch: how many photos and tiles, on which device, how long; never a path
+            usage_log.record("photo-search", self.model_names, "embedding",
+                             client=self.s.usage_client or "Photo search (indexing)",
+                             latency_ms=(time.time() - t_batch) * 1000, images=len(entries),
+                             detail={"device": device, "tiles": int(sum(counts))})
 
 
 def thumb_path(thumbs_dir: Path, digest: bytes) -> Path:

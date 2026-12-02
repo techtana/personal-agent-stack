@@ -68,6 +68,7 @@ class Settings:
     warm_options: dict = field(default_factory=dict)  # ... with the gateway's num_ctx and options (no second runner)
     thresholds: dict = field(default_factory=lambda: dict(DEFAULT_THRESHOLDS))
     log_file: str = ""                # content-free service log is stdout; paths go to <data_dir>/logs only
+    usage_client: str = ""            # the Usage tab's client for this process's records; "" = Open WebUI / indexing
 
     @classmethod
     def from_dict(cls, d: dict) -> Settings:

@@ -8,7 +8,7 @@ description: Search your own photos by description, or by a photo or a crop of o
 # the valves. Plan: docs/design/plans/2026-11-07-photo-search.md.
 #
 # Privacy notes for whoever edits this file:
-# - The valves hold the PATH of the key file, never the key: Open WebUI's database sits inside the repository checkout.
+# - The valves hold the PATH of the key file, never the key: any program the owner runs can read Open WebUI's database.
 # - The reply holds only expiring links and scores: no file name, folder, date or camera (owner decision P6).
 # - Open WebUI's background tasks (chat title, tags, follow-ups) are answered here with fixed text, so a photo chat is
 #   never sent to another model for them.

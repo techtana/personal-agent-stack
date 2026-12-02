@@ -7,6 +7,7 @@ theirs outside the list is only a warning. The private photo index is the one fo
 """
 from __future__ import annotations
 
+import functools
 import os
 from pathlib import Path, PureWindowsPath
 
@@ -54,7 +55,7 @@ def media_paths(profile: dict) -> dict[str, str]:
     root = media.get("root") or ""
     if root:
         out["media.root"] = root
-    for key in ("comfyui_dir", "models_dir", "output_dir", "input_dir", "uv_cache"):
+    for key in ("comfyui_dir", "models_dir", "output_dir", "input_dir", "uv_cache", "whisper_dir", "recordings_dir", "transcripts_dir"):
         if media.get(key):
             out[f"media.{key}"] = media[key]
     if media.get("hf_home"):
@@ -69,25 +70,45 @@ def photo_search_configured(profile: dict) -> bool:
     return (profile.get("services") or {}).get("photo_search") == "native" or bool((profile.get("photo_search") or {}).get("data_dir"))
 
 
-def photo_index_errors(profile: dict) -> list[str]:
-    """The private photo index must be somewhere agent sessions never go (owner decision P2): outside every allowed
-    root, outside the repository (and so outside .run, Open WebUI's data and the logs)."""
-    if not photo_search_configured(profile):
-        return []
+@functools.lru_cache(maxsize=1)
+def _source_checkouts() -> tuple[str, ...]:
+    """The checkout this code runs from, its main checkout and their worktrees, where Claude Code works. Empty in the
+    installed app, which keeps no path back to its source. Cached: the installer checks a folder on every keystroke."""
+    try:
+        from . import claude_access
+
+        return tuple(str(p) for p in claude_access.checkouts())
+    except Exception:  # noqa: BLE001 - no git, or a broken checkout: the app folder and data folder are still checked
+        return ()
+
+
+def private_index_problem(profile: dict, folder: str, extra_roots=()) -> str:
+    """"" when the private photo index may live in `folder`, else why not, in a sentence. It must be somewhere agent
+    sessions never go (owner decision P2): outside every allowed root (and `extra_roots`, such as a media folder about
+    to be chosen), outside the stack's own folders (the app, its data with Open WebUI's chats and the logs) and outside
+    the source checkouts where Claude Code works."""
     from . import REPO
 
+    folder = (folder or "").strip()
+    if not folder:
+        return "Choose a folder for the private photo index."
+    if not _is_absolute(os.path.expandvars(os.path.expanduser(folder))):
+        return f"Use a full path for the private photo index ({folder} is not one)."
+    if inside(folder, [*allowed_roots(profile), *[str(r) for r in extra_roots if r]]):
+        return "The photo index must be outside the media folder and every folder agent sessions may use."
+    if inside(folder, [str(REPO), str(profile.get("data_dir") or ""), *_source_checkouts()]):
+        return "The photo index must be outside the Agent Stack folders (the app, its data and the source checkout)."
+    return ""
+
+
+def photo_index_errors(profile: dict) -> list[str]:
+    """The private photo index's folder, checked by private_index_problem, while photo search is configured."""
+    if not photo_search_configured(profile):
+        return []
     data = ((profile.get("photo_search") or {}).get("data_dir") or "").strip()
-    if not data:
-        return ["photo_search.data_dir is empty: choose a folder for the private photo index outside the agent folders"]
-    if not _is_absolute(os.path.expandvars(os.path.expanduser(data))):
-        return [f"photo_search.data_dir = {data} must be a full path"]
-    errors = []
-    if inside(data, allowed_roots(profile)):
-        errors.append(f"photo_search.data_dir = {data} is inside agent_access.allowed_roots; the private photo index must "
-                      "be outside every folder agent sessions may use")
-    if inside(data, [str(REPO), str(profile.get("data_dir") or "")]):
-        errors.append(f"photo_search.data_dir = {data} is inside the repository; choose a folder outside it")
-    return errors
+    m = profile.get("media") or {}
+    problem = private_index_problem(profile, data, (m.get("root") or "", m.get("hf_home") or ""))
+    return [f"photo_search.data_dir = {data or chr(39) * 2}: {problem}"] if problem else []
 
 
 def check(profile: dict) -> tuple[list[str], list[str]]:

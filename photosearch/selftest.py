@@ -167,6 +167,7 @@ def run(folder: Path, device: str | None, base: Settings | None) -> dict:
     d = json.loads(base.to_json()) if base else {}
     d.update(data_dir=str(index), port=port, open_webui_port=owui.getsockname()[1], open_webui_pidfile="",
              peer_check=True, min_bytes=1000, min_side=200, gpu="never" if device == "cpu" else "auto",
+             usage_client="Stack scripts",   # the Usage tab shows these runs as the stack's own checks
              exclude_paths=[], thresholds={**(d.get("thresholds") or {})})
     s = Settings.from_dict(d)
     os.environ.setdefault("HF_HUB_OFFLINE", "1")

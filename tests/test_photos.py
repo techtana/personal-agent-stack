@@ -84,15 +84,28 @@ class PathGuard(unittest.TestCase):
 
     def test_index_inside_an_allowed_root_is_refused(self):
         errors, _ = paths.check(make_profile(self.tmp, r"D:\media\photo-index"))
-        self.assertTrue(any("inside agent_access.allowed_roots" in e for e in errors), errors)
+        self.assertTrue(any("photo_search.data_dir" in e and "every folder agent sessions may use" in e for e in errors),
+                        errors)
 
-    def test_index_inside_the_repository_is_refused(self):
+    def test_index_inside_the_stack_folder_is_refused(self):
         errors, _ = paths.check(make_profile(self.tmp, str(REPO / ".run" / "photo-index")))
-        self.assertTrue(any("inside the repository" in e for e in errors), errors)
+        self.assertTrue(any("outside the Agent Stack folders" in e for e in errors), errors)
+
+    def test_index_inside_a_source_checkout_is_refused(self):
+        p = make_profile(self.tmp)
+        with mock.patch.object(paths, "_source_checkouts", return_value=(r"C:\Code\personal-agent-stack",)):
+            self.assertIn("outside the Agent Stack folders",
+                          paths.private_index_problem(p, r"C:\Code\personal-agent-stack\photo-index"))
+            self.assertEqual(paths.private_index_problem(p, r"E:\photo-index"), "")
+
+    def test_relative_and_empty_folders_are_refused(self):
+        p = make_profile(self.tmp)
+        self.assertIn("full path", paths.private_index_problem(p, "photo-index"))
+        self.assertIn("Choose a folder", paths.private_index_problem(p, "  "))
 
     def test_missing_index_folder_is_refused_when_switched_on(self):
         errors, _ = paths.check(make_profile(self.tmp, ""))
-        self.assertTrue(any("data_dir is empty" in e for e in errors), errors)
+        self.assertTrue(any("Choose a folder for the private photo index" in e for e in errors), errors)
 
     def test_switched_off_and_unset_means_no_photo_checks(self):
         p = make_profile(self.tmp, "", native=False)
@@ -124,6 +137,8 @@ class ServiceCommand(unittest.TestCase):
         self.assertNotIn("LITELLM_MASTER_KEY", spec["env"])
         self.assertNotIn("ORCHESTRATOR_BEARER", spec["env"])
         self.assertEqual(spec["env"]["HF_HUB_OFFLINE"], "1")
+        self.assertEqual(spec["env"]["PYTHONPATH"], str(REPO / "scripts"))   # for stacklib.usage_log
+        self.assertIn("AGENT_STACK_USAGE_DIR", spec["env"])
         settings_json = json.loads(spec["env"]["PHOTO_SEARCH_SETTINGS"])
         self.assertEqual(settings_json["data_dir"], r"E:\photo-index")
         self.assertEqual(settings_json["open_webui_port"], 3000)
@@ -235,15 +250,180 @@ class SettingsAndInstall(unittest.TestCase):
         self.assertIn("outside the media folder", install.photo_index_problem(p, r"D:\media\idx"))
         self.assertIn("outside the Agent Stack folder", install.photo_index_problem(p, str(REPO / "idx")))
 
-    def test_plan_round_trip_and_step_order(self):
-        plan = install.Plan(model_store="D:\\m", setup_photos=True, photo_index="E:\\photo-index")
+    def test_step_order_and_the_trays_install_steps(self):
+        plan = install.Plan(model_store="D:\\m")
         self.assertEqual(install.Plan(**json.loads(json.dumps(asdict(plan)))), plan)
         ids = [sid for sid, _, _ in install.STEPS]
         self.assertEqual(ids.index("photos"), ids.index("media") + 1)
+        self.assertEqual(install.FEATURE_STEPS["photos"], ["photos"])
 
-    def test_step_skips_when_not_chosen(self):
+    def test_step_runs_only_where_the_profile_turns_it_on(self):
         with self.assertRaises(install.Skip):
-            install.step_photos(install.Plan(model_store="D:\\m"), make_profile(tempfile.gettempdir()), lambda *a: None)
+            install.step_photos(install.Plan(model_store="D:\\m"), make_profile(tempfile.gettempdir(), native=False),
+                                lambda *a: None)
+
+    def test_step_refuses_an_index_inside_an_agent_folder(self):
+        p = make_profile(tempfile.gettempdir(), data_dir=r"D:\media\photo-index")
+        with self.assertRaises(RuntimeError):
+            install.step_photos(install.Plan(model_store="D:\\m"), p, lambda *a: None)
+
+    def test_a_missing_index_folder_sends_the_tray_to_the_installer(self):
+        p = make_profile(tempfile.gettempdir(), data_dir="")
+        self.assertEqual(install.folder_missing(p, "photos"), "a folder for the private photo index")
+        self.assertEqual(install.folder_missing(make_profile(tempfile.gettempdir()), "photos"), "")
+        p["media"] = {}
+        self.assertEqual(install.folder_missing(p, "photos"), "a media folder")
+        with self.assertRaises(ValueError), mock.patch.object(install, "worker_running", return_value=False):
+            install.start_feature(p, "photos", status={})
+
+
+MACHINE = """name: TESTBOX
+services:
+  open_webui: native   # keep this comment
+  photo_search: 'off'
+"""
+
+
+class SaveFeatures(unittest.TestCase):
+    """The installer writes photo search's switch and its private index folder together, before setup starts."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.file = Path(tmp.name) / "TESTBOX.yaml"
+        self.file.write_text(MACHINE, encoding="utf-8")
+        patcher = mock.patch.object(install.prof, "machine_file", return_value=self.file)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.profile = {"name": "TESTBOX", "services": {"open_webui": "native", "photo_search": "off", "comfyui": "off",
+                                                        "dictation": "off"},
+                        "observability": {"phoenix": False}, "media": {"root": "D:\\media"}, "photo_search": {}}
+
+    def test_switch_and_index_folder(self):
+        from stacklib import features
+
+        status = {f.id: features.Status(f.required, f.required, "x") for f in features.FEATURES}
+        install.save_features(self.profile, {"chat", "photos"}, "D:\\media", status, photo_index="E:\\photo-index")
+        import yaml
+
+        doc = yaml.safe_load(self.file.read_text(encoding="utf-8"))
+        self.assertEqual(doc["services"]["photo_search"], "native")
+        self.assertEqual(doc["photo_search"]["data_dir"], "E:\\photo-index")
+        self.assertIn("# keep this comment", self.file.read_text(encoding="utf-8"))
+
+    def test_no_index_folder_without_the_feature(self):
+        from stacklib import features
+
+        status = {f.id: features.Status(f.required, f.required, "x") for f in features.FEATURES}
+        install.save_features(self.profile, {"chat"}, "", status, photo_index="E:\\photo-index")
+        self.assertNotIn("data_dir", self.file.read_text(encoding="utf-8"))
+
+
+class Feature(unittest.TestCase):
+    """Photo search in the installer's and the tray's feature catalog (stacklib/features.py)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.p = make_profile(tmp.name, data_dir=str(self.tmp / "idx"))
+        self.p["media"] = prof.resolve_media({}, {"root": str(self.tmp / "media"), "hf_home": str(self.tmp / "hf")})
+        self.p["photo_search"] = prof.resolve_photo_search(prof.load_defaults()["photo_search"],
+                                                           {"data_dir": str(self.tmp / "idx")}, self.p["media"])
+
+    def fake_install(self, models: bool = True) -> None:
+        venv = Path(self.p["photo_search"]["program_dir"]) / ".venv"
+        (venv / ("Scripts" if os.name == "nt" else "bin")).mkdir(parents=True)
+        (venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")).write_bytes(b"")
+        (venv / "pyvenv.cfg").write_text("home = x\n", encoding="utf-8")
+        if models:
+            for repo, _rev in photos.models(self.p):
+                d = self.tmp / "hf" / "hub" / f"models--{repo.replace('/', '--')}"
+                (d / "refs").mkdir(parents=True)
+                (d / "refs" / "main").write_text("a" * 40, encoding="utf-8")
+                (d / "snapshots" / ("a" * 40)).mkdir(parents=True)
+                # over storage.MIN_BYTES, so the Storage card lists it
+                (d / "snapshots" / ("a" * 40) / "model.safetensors").write_bytes(b"x" * 1_100_000)
+
+    def test_declared_with_open_webui_and_the_media_folder(self):
+        from stacklib import features
+
+        f = features.BY_ID["photos"]
+        self.assertEqual(f.services, ("photo_search",))
+        self.assertTrue(f.needs_media)
+        self.assertIn("chat", features.with_requirements({"photos"}))
+        self.assertFalse(features.RECOMMENDED["photos"](features.Hardware(vram_gb=24.0, ram_gb=64.0)))
+
+    def test_estimate_never_holds_gpu_memory_next_to_chat(self):
+        from stacklib import features
+
+        e = features.estimate("photos", self.p, features.Hardware(gpu="RTX", vram_gb=12.0, desktop_vram_gb=1.0,
+                                                                  ram_gb=32.0, threads=12))
+        self.assertEqual(e.vram_gb, 0.0)
+        self.assertGreater(e.vram_busy_gb, 1.0)
+        self.assertGreater(e.disk_gb, 5.0)
+        self.assertIn("idle", e.gpu)
+
+    def test_status_follows_the_program_the_models_and_the_switch(self):
+        from stacklib import features
+
+        self.assertEqual(features._status_photos(self.p).state, "Not installed")
+        self.fake_install(models=False)
+        self.assertEqual(features._status_photos(self.p).state, "Models missing")
+        shutil_rm = __import__("shutil").rmtree
+        shutil_rm(Path(self.p["photo_search"]["program_dir"]))
+        self.fake_install()
+        self.assertTrue(photos.models_cached(self.p))
+        s = features._status_photos(self.p)
+        self.assertTrue(s.installed and s.on, s)
+        self.p["services"]["photo_search"] = "off"
+        self.assertEqual(features._status_photos(self.p).state, "Installed, off")
+
+    def test_removal_deletes_the_program_and_models_and_keeps_the_index(self):
+        from stacklib import features, uninstall
+
+        self.fake_install()
+        self.p["agent_access"]["allowed_roots"] = [str(self.tmp / "media"), str(self.tmp / "hf")]
+        status = {f.id: features.Status(True, True, "Installed") for f in features.FEATURES}
+        r = uninstall.plan(self.p, "photos", status)
+        kinds = sorted(i.kind for i in r.deletes)
+        self.assertEqual(kinds, ["hf", "hf", "venv"], r.deletes)
+        self.assertTrue(any("private photo index" in k for k in r.keeps))
+        self.assertFalse(any(str(self.tmp / "idx") == i.path for i in r.deletes))
+        self.assertEqual(uninstall.SWITCH_SETTING["photos"], "services.photo_search")
+
+    def test_storage_lists_the_program_the_models_and_the_index(self):
+        from stacklib import storage
+
+        self.fake_install()
+        (self.tmp / "idx").mkdir()
+        (self.tmp / "idx" / "catalog.sqlite").write_bytes(b"x" * 2_000_000)
+        out: list = []
+        storage._programs(self.p, out)
+        storage._data(self.p, out)
+        storage._hf_models(self.p, out, {})
+        names = {e.name: e for e in out}
+        self.assertIn("Private photo index (thumbnails, search data)", names)
+        self.assertEqual(names["siglip2-so400m-patch14-384"].note, "photo search's model")
+
+
+class PipeOff(unittest.TestCase):
+    def test_removal_switches_the_pipe_off_after_a_backup(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = make_profile(d)
+            db = Path(p["data_dir"]) / "open-webui" / "webui.db"
+            db.parent.mkdir(parents=True)
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE function (id TEXT PRIMARY KEY, is_active INTEGER, updated_at INTEGER)")
+            con.execute("INSERT INTO function VALUES ('photo_search', 1, 0)")
+            con.commit()
+            con.close()
+            self.assertTrue(photos.deactivate_pipe(p))
+            self.assertFalse(photos.deactivate_pipe(p))   # already off: nothing to do
+            con = sqlite3.connect(db)
+            self.assertEqual(con.execute("SELECT is_active FROM function").fetchone()[0], 0)
+            con.close()
+            self.assertEqual(len(list(db.parent.glob("webui.db.bak-*"))), 1)
 
 
 class NoClaudeAccess(unittest.TestCase):

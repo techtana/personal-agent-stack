@@ -1,0 +1,520 @@
+# What the installer can install: where each piece comes from, which version, how big it is, and the choices it
+# offers. Code reads this file through scripts/stacklib/catalog.py; change a version, URL or model here, not in code.
+#
+# Settings a machine can change (which chat model, ports, folders) live in machines/_defaults.yaml and
+# machines/<HOST>.yaml. This file is the same on every machine.
+#
+# Pins: Smart App Control judges every compiled Python module by its download reputation, file by file, so a new
+# version is a new judgement. Test a new pin in a throwaway environment on a PC with Smart App Control on before
+# changing it here (memory/lessons.md, 2026-11-04 and 2026-11-07).
+#
+# Sizes: downloads in GB of 10**9 bytes (as the installer's free-space checks count them); memory in GB of 2**30
+# (as Windows and nvidia-smi count it). "Measured" figures come from the reference PC (RTX 3060 12 GB, Ryzen 5 5500,
+# 32 GB DDR4-2133), 2026-10-25 to 2026-11-08; the rest are estimates.
+
+schema_version: 1
+
+# ---------------------------------------------------------------- Ollama and its models
+
+ollama:
+  winget_id: Ollama.Ollama
+  download_page: https://ollama.com/download
+  linux_install: curl -fsSL https://ollama.com/install.sh | sh
+  server_ram_gb: 0.5          # estimate: the server and a runner's host buffers with every layer on the GPU
+  kv_gb_per_32k: {f16: 4.0, q8_0: 2.0, q4_0: 1.0}   # KV cache of a 7-9B model with grouped-query attention
+  default_chat_model: qwen3.5:9b   # the installer's first choice when the hardware class names no chat model
+
+# Models Ollama pulls (tag -> download size, role, notes). The hardware classes in machines/_defaults.yaml pick from
+# these; Settings and the installer offer the chat-capable ones. Verify a tag with `ollama pull` before adding it:
+# the sizes were read from ollama.com on 2026-10-24.
+# measured: {context: [GPU GB, system-RAM GB, tokens per second]} with `stack.py bench` and Ollama's /api/ps.
+models:
+  qwen2.5-coder:1.5b-base: {size_gb: 1.0, role: fim, notes: "Apache-2.0 FIM/autocomplete; always resident (~1.3 GB VRAM)"}
+  nomic-embed-text: {size_gb: 0.3, role: embed, notes: "local embeddings for RAG/eval similarity"}
+  qwen3.5:9b:
+    size_gb: 6.6
+    role: small
+    notes: "dense 9B, fits 12 GB fully at 16k ctx with q8_0 KV; tools+thinking"
+    measured: {32768: [5.7, 0.0, 51], 16384: [5.5, 0.0, 51]}
+  qwen3.6:35b-a3b-coding:
+    size_gb: 23
+    role: primary
+    notes: "MoE 35B/3B-active coding tune; experts offloaded to RAM by llama.cpp fit; needs >=28 GB RAM"
+    measured: {32768: [8.7, 11.8, 25]}   # the experts of 28 layers sit in memory-mapped system RAM
+  qwen3.6:35b-a3b: {size_gb: 23, role: primary, notes: "general MoE sibling of the coding tune"}
+  flint:40b-a2b: {size_gb: 23, role: reviewer, notes: "Apache-2.0 MoE 40B/2.5B-active (Recursive); vendor SWE-bench Verified 74.2; second-opinion reviewer"}
+  gpt-oss:20b: {size_gb: 13, role: reviewer, notes: "different-family reviewer; spills ~1-2 GB to CPU on 12 GB"}
+
+context_choices: [8192, 16384, 32768, 65536]   # tokens; the installer's and Settings' context drop-downs
+
+# ---------------------------------------------------------------- Python tools (uv tool environments)
+
+# install: the arguments after `uv tool install --force --python <python>`. LiteLLM's otel callback imports
+# opentelemetry.sdk, which litellm[proxy] does not pull in, hence the --with lines.
+python_tools:
+  litellm:
+    env: litellm
+    script: litellm
+    install: ["litellm[proxy]==1.106.3", --with, opentelemetry-sdk, --with, opentelemetry-exporter-otlp]
+    python: "3.12"
+  phoenix:
+    env: arize-phoenix
+    script: phoenix
+    install: [arize-phoenix]
+    python: "3.12"
+  open-webui:
+    env: open-webui
+    script: open-webui
+    install: [open-webui]
+    python: "3.11"
+  hf:                     # the `hf` command for the Hugging Face cache
+    env: huggingface-hub
+    script: hf
+    install: [huggingface_hub]
+    python: "3.12"
+
+# ---------------------------------------------------------------- images (ComfyUI)
+
+images:
+  comfyui_git: https://github.com/comfyanonymous/ComfyUI.git
+  clone_depth: 50
+  torch: [torch, torchvision, torchaudio]   # from media.torch_index (machines/_defaults.yaml)
+  pins: ["av==17.0.0"]   # Smart App Control refused PyAV 19.0.2 and 16.0.1 on 2026-11-04 and allowed 17.0.0
+  open_licences: [apache-2.0, mit, bsd-3-clause, creativeml-openrail-m, openrail++]   # decision D-M3
+  sizes: [512x512, 768x768, 1024x1024, 1280x1280]
+  steps: [4, 6, 8, 12]
+  seconds_per_image: 11.0   # measured: 1024 x 1024 at 8 steps; other sizes and steps scale from it
+  # Workflows in config/comfyui/workflows/<name>.json and the files each needs (also listed in
+  # config/comfyui/MODELS.md). Open licences only.
+  workflows:
+    z_image_turbo:
+      label: Z-Image-Turbo int8
+      models:
+        # Z-Image-Turbo 6B (Tongyi-MAI, Apache-2.0), ComfyUI repack. int8 weights: 6.2 GB instead of 12.3 GB in bf16,
+        # so the model fits the card next to a small chat model; Ampere (RTX 30xx) runs int8 natively.
+        - {file: z_image_turbo_int8_convrot.safetensors, folder: diffusion_models, repo: Comfy-Org/z_image_turbo,
+           path: split_files/diffusion_models/z_image_turbo_int8_convrot.safetensors, licence: apache-2.0, size_gb: 6.2}
+        - {file: qwen_3_4b_fp8_mixed.safetensors, folder: text_encoders, repo: Comfy-Org/z_image_turbo,
+           path: split_files/text_encoders/qwen_3_4b_fp8_mixed.safetensors, licence: apache-2.0, size_gb: 5.63}
+        - {file: ae.safetensors, folder: vae, repo: Comfy-Org/z_image_turbo,
+           path: split_files/vae/ae.safetensors, licence: apache-2.0, size_gb: 0.34}
+
+# ---------------------------------------------------------------- speech to text (voice typing)
+
+# The speech models voice typing offers (dictation.model; Settings and the installer list them in this order). Open
+# WebUI's microphone uses the same model through voice typing's transcription endpoint. Each names its engine:
+#   faster-whisper: CTranslate2, voice typing's base environment (whisper.voice_typing_packages); on the GPU through
+#                   cuBLAS 12 from Ollama's lib\ollama\cuda_v12, else the CPU.
+#   onnx-asr:       ONNX Runtime, already in voice typing's environment (onnxruntime, or onnxruntime-gpu when read
+#                   aloud runs on the GPU); onnx-asr itself is pure Python (MIT).
+#   transcribe.cpp: ggml with its prebuilt CPU and Vulkan libraries (MIT); Vulkan runs on any NVIDIA, AMD or Intel card
+#                   whose driver ships it, without CUDA.
+# Fields: label; repo (Hugging Face) and revision (pinned: a new revision is a new download to check); files to fetch
+# (name: sha256, '' = not checked; faster-whisper fetches its own); download_gb; device, where "auto" runs it (gpu or
+# cpu); vram_gb on the GPU and ram_gb in system memory while loaded; speed: seconds per 15 s of speech on the GPU and the
+# CPU (0 = not known); languages (omitted: Whisper's 100); licence of the weights, and what they were trained on.
+# measured: the figures come from the reference PC (RTX 3060 12 GB, Ryzen 5 5500 on 6 threads), else estimates scaled
+# from a measured model. Measured 2026-11-09 with the transcription of four Kokoro recordings (6.6 to 31.2 s) checked
+# word for word: Parakeet and Canary-Qwen each heard every word except "Ollama" (Alama, Allama).
+#
+# Left out (owner, 2026-11-09): SenseVoice Small (FunAudioLLM). Its code is MIT, but its weights use the FunASR Model
+# Open Source License 1.1, a custom licence (its terms can change, and the licence ends on "denigration"), which decision
+# D-M3 (open licences only) excludes.
+speech_to_text:
+  models:
+    large-v3-turbo:
+      label: Whisper large-v3-turbo
+      engine: faster-whisper
+      repo: mobiuslabsgmbh/faster-whisper-large-v3-turbo
+      download_gb: 1.6
+      device: gpu
+      vram_gb: 1.2              # int8_float16
+      ram_gb: 0.4
+      speed: {gpu: 0.6, cpu: 9.7}
+      licence: MIT
+      data: large-v3's data (below), pruned to 4 decoder layers and trained two more epochs (OpenAI; not published)
+      measured: true            # 2026-11-07: 0.3 s for 3.5 s of speech, 0.6 s for 15 s; the CPU took 9.7 s for 15 s
+    large-v3:
+      label: Whisper large-v3
+      engine: faster-whisper
+      repo: Systran/faster-whisper-large-v3
+      download_gb: 3.1
+      device: gpu
+      vram_gb: 2.1
+      ram_gb: 0.4
+      speed: {gpu: 1.4, cpu: 25}
+      licence: MIT
+      data: 1 million hours of weakly labelled web audio and 4 million labelled by large-v2 (OpenAI; not published)
+    parakeet-tdt-0.6b-v3:
+      label: NVIDIA Parakeet TDT 0.6B v3
+      engine: onnx-asr
+      onnx_asr: nemo-parakeet-tdt-0.6b-v3   # onnx-asr's model type
+      quantization: int8
+      repo: istupakov/parakeet-tdt-0.6b-v3-onnx   # istupakov's ONNX export of nvidia/parakeet-tdt-0.6b-v3
+      revision: 8f23f0c03c8761650bdb5b40aaf3e40d2c15f1ce   # 2026-02-17
+      files:
+        config.json: ''
+        vocab.txt: ''
+        nemo128.onnx: a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f
+        encoder-model.int8.onnx: 6139d2fa7e1b086097b277c7149725edbab89cc7c7ae64b23c741be4055aff09
+        decoder_joint-model.int8.onnx: eea7483ee3d1a30375daedc8ed83e3960c91b098812127a0d99d1c8977667a70
+      download_gb: 0.67
+      device: cpu               # int8 ran faster on the CPU (24x real time) than with CUDA (18x), and holds no VRAM
+      vram_gb: 1.3              # when dictation.device is cuda (onnxruntime-gpu and cuDNN, as read aloud's GPU option)
+      ram_gb: 1.1
+      speed: {gpu: 0.8, cpu: 0.7}
+      languages: [bg, hr, cs, da, nl, en, et, fi, fr, de, el, hu, it, lv, lt, mt, pl, pt, ro, sk, sl, es, sv, ru, uk]
+      licence: CC-BY-4.0
+      data: >-
+        10,000 hours of transcribed speech (NeMo ASR Set 3.0: LibriSpeech, Fisher, VCTK, Europarl-ASR, Multilingual
+        LibriSpeech, Common Voice, AMI) and 660,000 pseudo-labelled hours of Granary (YouTube-Commons, MOSEL, YODAS)
+      measured: true            # 2026-11-09: load 3.7 s; 7.5 s of speech in 0.31 s, 31 s in 1.56 s on the CPU
+    canary-qwen-2.5b:
+      label: NVIDIA Canary-Qwen 2.5B
+      engine: transcribe.cpp
+      repo: handy-computer/canary-qwen-2.5b-gguf   # transcribe.cpp's GGUF of nvidia/canary-qwen-2.5b (commit b1469e1)
+      revision: a4480da236b7d99d7a12186868de021ef4ff5ced   # 2026-10-16
+      files:
+        canary-qwen-2.5b-Q8_0.gguf: d89aad1285d5bd5aa441c464d3a4cf37bd5474f70705408e71558d8627415b34
+        LICENSE: ''
+        NOTICE: ''
+      model_file: canary-qwen-2.5b-Q8_0.gguf   # every preset scored 1.63% WER on LibriSpeech test-clean upstream
+      n_ctx: 4096               # a session's context: about 5 minutes of audio; dictation sends phrases of 25 s or less
+      download_gb: 2.8
+      device: gpu               # Vulkan; on the CPU it makes only 2x real time
+      vram_gb: 3.3
+      ram_gb: 0.2
+      speed: {gpu: 0.55, cpu: 7.1}
+      languages: [en]
+      licence: CC-BY-4.0
+      data: >-
+        234,500 hours of English: Granary English (YouTube-Commons, YODAS2, LibriLight), LibriSpeech, Fisher,
+        Switchboard, WSJ, VoxPopuli, Common Voice, AMI, FLEURS; the LLM half is Qwen3-1.7B (Apache-2.0), kept frozen
+      measured: true            # 2026-11-09: load 4.5 s; 7.5 s in 0.28 s, 31 s in 1.10 s on Vulkan; the very first
+                                # run compiled Vulkan shaders for 20 s, which the driver keeps for later starts
+    medium:
+      label: Whisper medium
+      engine: faster-whisper
+      repo: Systran/faster-whisper-medium
+      download_gb: 1.5
+      device: gpu
+      vram_gb: 1.1
+      ram_gb: 0.4
+      speed: {gpu: 0.8, cpu: 12}
+      licence: MIT
+      data: 680,000 hours of web audio (OpenAI; not published)
+    small:
+      label: Whisper small
+      engine: faster-whisper
+      repo: Systran/faster-whisper-small
+      download_gb: 0.5
+      device: gpu
+      vram_gb: 0.5
+      ram_gb: 0.3
+      speed: {gpu: 0.3, cpu: 3.0}
+      licence: MIT
+      data: 680,000 hours of web audio (OpenAI; not published)
+    base:
+      label: Whisper base
+      engine: faster-whisper
+      repo: Systran/faster-whisper-base
+      download_gb: 0.15
+      device: gpu
+      vram_gb: 0.3
+      ram_gb: 0.2
+      speed: {gpu: 0.2, cpu: 1.2}
+      licence: MIT
+      data: 680,000 hours of web audio (OpenAI; not published)
+  # Packages each engine adds to voice typing's environment, beside whisper.voice_typing_packages, and the module that
+  # must import. Versions that loaded under Smart App Control on 2026-11-09 (python.org 3.14): onnx-asr is pure Python;
+  # transcribe-cpp-native's DLLs (transcribe.dll, ggml*.dll, ggml-vulkan.dll; 18 MB) loaded on the first try.
+  engines:
+    faster-whisper: {module: faster_whisper, packages: []}
+    onnx-asr: {module: onnx_asr, packages: [onnx-asr==0.12.0], no_deps: true}
+    transcribe.cpp: {module: transcribe_cpp, packages: [transcribe-cpp==0.4.1, transcribe-cpp-native==0.4.1]}
+
+whisper:
+  # Other names faster-whisper knows (faster_whisper.utils._MODELS), for a name typed into machines/<HOST>.yaml.
+  other_repos:
+    tiny: Systran/faster-whisper-tiny
+    small.en: Systran/faster-whisper-small.en
+    medium.en: Systran/faster-whisper-medium.en
+    turbo: mobiuslabsgmbh/faster-whisper-large-v3-turbo
+    distil-large-v3.5: distil-whisper/distil-large-v3.5-ct2
+  # Voice typing's own environment (python.org Python 3.14); versions that loaded under Smart App Control on
+  # 2026-11-07. onnxruntime runs Silero VAD (and Kokoro, for read aloud).
+  voice_typing_packages:
+    - faster-whisper==1.2.1
+    - ctranslate2==4.8.5
+    - onnxruntime==1.31.1
+    - av==17.0.0
+    - numpy==2.5.4
+    - tokenizers==0.23.3
+    - pyyaml>=6.0
+  cuda_packages: [nvidia-cublas-cu12]   # only when Ollama's lib\ollama\cuda_v12 has no cublas64_12.dll
+
+# ---------------------------------------------------------------- read aloud (Kokoro)
+
+kokoro:
+  # Kokoro-82M as ONNX (onnx-community's export of hexgrad/Kokoro-82M v1.0), pinned like the packages: a new revision
+  # is a new download to check.
+  repo: onnx-community/Kokoro-82M-v1.0-ONNX
+  revision: 1939ad2a8e416c0acfeecc08a694d14ef25f2231
+  # read_aloud.kokoro: file in the repository, measured download (MB, voices aside), download GB with the voices,
+  # RAM GB while loaded and reading (working set after a sentence, 2026-11-08).
+  variants:
+    fp32: {file: onnx/model.onnx, download_mb: 326, download_gb: 0.35, ram_gb: 0.5}
+    int8: {file: onnx/model_quantized.onnx, download_mb: 92, download_gb: 0.12, ram_gb: 0.3}
+  # Voices offered (0.5 MB each). Japanese and Chinese voices exist too, but Kokoro reads them through its own G2P
+  # (misaki with pyopenjtalk or jieba), not espeak-ng, so they are not offered.
+  voices: [af_heart, af_bella, af_nicole, af_aoede, af_kore, af_sarah, af_nova, af_sky, af_alloy, af_jessica, af_river,
+           am_michael, am_fenrir, am_puck, am_echo, am_eric, am_liam, am_onyx, am_adam, am_santa,
+           bf_emma, bf_isabella, bf_alice, bf_lily, bm_george, bm_fable, bm_lewis, bm_daniel,
+           ef_dora, em_alex, em_santa, ff_siwis, hf_alpha, hf_beta, hm_omega, hm_psi,
+           if_sara, im_nicola, pf_dora, pm_alex, pm_santa]
+  packages:
+    - espeakng-loader==0.2.4   # espeak-ng 1.52 (DLL and data, GPL-3.0); loaded under Smart App Control 2026-11-08
+    - comtypes==1.4.17         # pure Python COM, for Windows' own voices (SAPI)
+  # Read aloud on the GPU: onnxruntime-gpu in place of onnxruntime, built for CUDA 13, and cuDNN 9 for CUDA 13 without
+  # its dependencies (cuBLAS 13 and the CUDA runtime come from Ollama's lib/ollama/cuda_v13).
+  gpu_packages: [onnxruntime-gpu==1.31.1, nvidia-cudnn-cu13==9.28.1.4]
+  gpu_libraries_gb: 0.8       # measured 2026-11-08: onnxruntime-gpu 0.23 GB and cuDNN 0.58 GB
+  gpu_vram_gb: 1.0            # measured: Kokoro fp32 on an RTX 3060
+
+# ---------------------------------------------------------------- read aloud: more languages (Piper voices)
+
+# Extra read aloud voices for languages Kokoro does not speak (German, Russian, Vietnamese) or speaks with few voices
+# (Italian, Spanish, Portuguese, French). Piper (VITS) voices from rhasspy/piper-voices (repo MIT), run on the ONNX
+# Runtime and espeak-ng read aloud already has: nothing new is installed, each voice is one .onnx file and its
+# .onnx.json. Chosen in the installer (Read aloud > More voices) or with Download on the tray's Features card; they go
+# to <media.root>\voices (or .run\voices), not the Hugging Face cache, so each one can be removed on its own.
+#
+# lessac_base: fine-tuned from Piper's U.S. English "lessac" voice, whose training data (Blizzard 2013) is licensed
+# for research only. The voice's own recordings are open (data_licence). Offered, and marked as such, at the owner's
+# choice (2026-11-08). Left out: Arabic (ar_JO-kareem) and Indonesian (id_ID-news_tts), whose own recordings carry no
+# clear licence; and every Piper voice trained on non-commercial data (ja, zh, ko, th, hi and others).
+voice_packs:
+  repo: rhasspy/piper-voices
+  revision: e7229f7d33a10e145e109b886d661984201ac3c4   # 2026-11-02; a new revision is a new download to check
+  url: https://huggingface.co/{repo}/resolve/{revision}/{path}
+  voices:   # key: language (BCP-47, lower case), name, speakers (id -> name, gender), path in the repo, size
+    de_DE-thorsten-high:
+      language: de-de
+      path: de/de_DE/thorsten/high
+      size_mb: 114
+      speakers: {0: [Thorsten, male]}
+      data_licence: CC0-1.0
+      lessac_base: true
+    ru_RU-dmitri-medium:
+      language: ru-ru
+      path: ru/ru_RU/dmitri/medium
+      size_mb: 63
+      speakers: {0: [Dmitri, male]}
+      data_licence: CC0-1.0
+      lessac_base: true
+    vi_VN-vais1000-medium:
+      language: vi-vn
+      path: vi/vi_VN/vais1000/medium
+      size_mb: 63
+      speakers: {0: [VAIS-1000, ""]}
+      data_licence: CC-BY-4.0
+      lessac_base: true
+    it_IT-paola-medium:
+      language: it-it
+      path: it/it_IT/paola/medium
+      size_mb: 64
+      speakers: {0: [Paola, female]}
+      data_licence: CC0-1.0 (OHF voice-datasets)
+      lessac_base: true
+    es_AR-daniela-high:
+      language: es-ar
+      path: es/es_AR/daniela/high
+      size_mb: 114
+      speakers: {0: [Daniela, female]}
+      data_licence: CC-BY-SA-4.0
+      lessac_base: true
+    pt_PT-tugão-medium:
+      language: pt-pt
+      path: pt/pt_PT/tugão/medium
+      size_mb: 63
+      speakers: {0: [Tugão, male]}
+      data_licence: CC0-1.0
+      lessac_base: true
+    fr_FR-upmc-medium:
+      language: fr-fr
+      path: fr/fr_FR/upmc/medium
+      size_mb: 77
+      speakers: {0: [Jessica, female], 1: [Pierre, male]}
+      data_licence: CC-BY-SA-4.0
+      lessac_base: true
+
+# ---------------------------------------------------------------- read aloud: Mandarin Chinese (Kokoro v1.1-zh)
+
+# Mandarin voices, an optional voice set beside the Piper voices above (read_aloud.packs: kokoro-zh). Kokoro-82M v1.1-zh
+# as ONNX (onnx-community's export of hexgrad/Kokoro-82M-v1.1-zh, Apache-2.0), fine-tuned from Kokoro v1.0 with 100
+# Mandarin speakers whose recordings LongMaoData, a dataset company, "freely and permissively granted" for it (model
+# card; no public licence text), plus 3 hours of crowdsourced synthetic English (the same kind of data as Kokoro v1.0's).
+# Its text front-end is misaki's ZHG2P 1.1 (Apache-2.0, adapted from PaddleSpeech) on jieba, pypinyin and cn2an (MIT):
+# Mandarin as zhuyin-like phonemes with tone digits, numbers and dates read out in Chinese; English words inside Chinese
+# text go through read aloud's espeak-ng. The model, its tokenizer and the voices below go to the Hugging Face cache at
+# the pinned revision, like Kokoro's; Remove deletes that folder and takes misaki's packages out of voice typing's
+# environment. Chosen in the installer (Read aloud > More voices) or with Download on the tray's Features card.
+kokoro_zh:
+  key: kokoro-zh                  # read_aloud.packs entry
+  repo: onnx-community/Kokoro-82M-v1.1-zh-ONNX
+  revision: 6cc0f0d2ebe369a68b0df87c2b65c1af8c0ac3e3   # 2025-07-05; a new revision is a new download to check
+  language: zh-cn
+  licence: Apache-2.0
+  data_licence: Mandarin recordings granted by LongMaoData (no public licence text); synthetic English
+  # read_aloud.kokoro picks the weights (the other variant is used when only it is downloaded): file, download MB,
+  # RAM GB while loaded and reading on the CPU (working set added, misaki's dictionaries included; 2026-11-08), sha256
+  # checked after a download. Measured on the reference PC: both make 3.1-3.2x real time on 6 CPU threads (one piece
+  # at a time), fp32 10x on the RTX 3060; loading takes about 2 s (the session and misaki in parallel).
+  variants:
+    fp32: {file: onnx/model.onnx, download_mb: 339, ram_gb: 0.9,
+           sha256: 94b973941b1852754f979be5d5e20be666d5c81d9bb886b88ae1dc85c9b895ca}
+    int8: {file: onnx/model_quantized.onnx, download_mb: 127, ram_gb: 0.7,
+           sha256: a39469be791eeaa3089c1ed5e58b8731d1f2462ea0e7dae2bc44388e58f973d8}
+  gpu_vram_gb: 0.7                # measured: fp32 on an RTX 3060 (658 MiB more in use)
+  voice_mb: 0.52                  # each voice file (510 x 256 float32)
+  # The voices offered (id: gender), the first one is the default for Chinese text. Of the 100 Mandarin voices (55 zf_
+  # female, 45 zm_ male; numbered, not named), the ones Whisper large-v3-turbo heard best on 2026-11-08: no toneless
+  # pinyin syllable wrong in 10 sentences (4 plain; 6 harder: a tongue twister, polyphones, long sentences), then the
+  # fewest wrong characters and Whisper's highest confidence. All 100 read the plain sentences right (97 without a
+  # syllable wrong); zf_001, upstream's sample voice, came last of the female voices on the harder ones.
+  voices: {zf_003: female, zf_092: female, zf_088: female, zf_006: female,
+           zm_031: male, zm_037: male, zm_013: male, zm_061: male}
+  # misaki[zh] and its dependencies, installed into voice typing's environment with the voices; versions that loaded
+  # under Smart App Control in a python.org 3.14 venv on 2026-11-08. regex is the only compiled module.
+  packages:
+    - misaki==0.9.4               # declares Python <3.13; uv ignores upper bounds there, and it runs on 3.14
+    - jieba==0.42.1               # published as source only: uv builds its (pure Python) wheel
+    - pypinyin==0.55.0
+    - pypinyin-dict==0.9.0
+    - cn2an==0.5.24
+    - proces==0.1.7
+    - ordered-set==4.1.0
+    - addict==2.4.0
+    - regex==2026.9.29            # not 2026.11.8, published the day this was tested
+  packages_mb: 131                # installed size of the packages above, measured
+
+# ---------------------------------------------------------------- read aloud: Thai (Kokoro Thai, wayu-kokoro-thai-v1)
+
+# Thai voices, another optional voice set (read_aloud.packs: kokoro-th). kunato/wayu-kokoro-thai-v1 (Apache-2.0): a
+# Kokoro-82M student fine-tuned on Thai, 12 speakers at 24 kHz, exported to ONNX as three graphs (prosody, curves,
+# decoder) with the harmonic source computed in numpy between them (stacklib/dictation/thai/model.py). Its training
+# speech is synthetic: the bundle's own code distils it from OmniVoice (k2-fsa), a teacher model licensed CC-BY-NC
+# because of its training data (Emilia), with voices designed from text ("female, young adult, moderate pitch"). That
+# is the kind of data voice_packs above leaves out; offered, and marked as such, at the owner's choice (2026-11-08).
+# Its text front-end (stacklib/dictation/thai, adapted from the bundle's kokoro_thai, Apache-2.0): pythainlp
+# normalises numbers, dates, abbreviations and ๆ; tltk's th2ipa gives Thai IPA with tone digits, mapped to Kokoro's
+# tone arrows plus one extra low-tone token; English words go through read aloud's espeak-ng, not misaki-en and spaCy
+# as upstream does. The model files go to the Hugging Face cache at the pinned revision, like Kokoro's (nothing else
+# of the 0.9 GB repository: no PyTorch checkpoint, samples or training code); Remove deletes that folder and takes the
+# packages out of voice typing's environment. Chosen in the installer (Read aloud > More voices) or with Download on
+# the tray's Features card.
+kokoro_th:
+  key: kokoro-th                  # read_aloud.packs entry
+  repo: kunato/wayu-kokoro-thai-v1
+  revision: abf63dc118365bea784fa881bdd1dce4b2cc1fd4   # 2026-07-29; a new revision is a new download to check
+  language: th-th
+  licence: Apache-2.0
+  data_licence: synthetic speech distilled from OmniVoice (CC-BY-NC)
+  # One variant, fp32 (upstream measured fp16 slower and audibly worse; there is no int8 export), used whatever
+  # read_aloud.kokoro says. Files (all checked against their sha256 after a download), download MB, RAM GB while
+  # loaded and reading on the CPU (working set added, pythainlp's and tltk's dictionaries included; 2026-11-08).
+  # Measured on the reference PC through read aloud's engine, text to speech: 3.2-3.5x real time on 6 CPU threads,
+  # 11-13x on the RTX 3060 (about 0.3 s a sentence; the Thai front-end takes 30-100 ms of it); loading takes 2.5 s on
+  # the CPU, 2.6-4 s on the GPU (the sessions, and tltk's dictionaries beside them).
+  variants:
+    fp32:
+      download_mb: 326
+      ram_gb: 0.8
+      files:
+        onnx/prosody_fp32.onnx: cab0963ab960a43e12cb2b2a232fd712bd5c0b369e86ad0c18090b81aa4eee35
+        onnx/curves_fp32.onnx: bc7c0a7c4e1a44c301143f9d1d34686b9a73dff7e577284a8781b0e428b17d1d
+        onnx/decoder_fp32.onnx: e512c7e8cd05aefe1702b5f10581247a41b1c774a92c6a0d4538cad3a52d162b
+  # Files every variant needs: the vocabulary (onnx_manifest.json, checked against the front-end's export at load),
+  # the harmonic source's weights and the speakers' style vectors (one 256-float vector each, so the voices add
+  # nothing to the download).
+  shared:
+    onnx/onnx_manifest.json: fe7b451284fe52449e45241c87b3306cd7a0f5169c58ac345e1eb6e912417910
+    onnx/source_params.npz: 9e820cc13e81d378c47e55e87382e7cd5579b50f5d9bbdf19663e721b5b1f1cc
+    onnx/styles.npz: 25eeaf8e886ac969c0b87b7be7f717e6f5a6a0fa42ad3dacbd379bfe310c495d
+  gpu_vram_gb: 1.0                # measured: fp32 on an RTX 3060 (1,057 MiB more in use)
+  # The voices offered (id: gender, name, speaker number in styles.npz), the first one is the default for Thai text.
+  # All 12 of the bundle's speakers: Whisper large-v3-turbo heard 8 Thai sentences from each with 3.1-4.9% of the
+  # characters wrong (most of it Whisper's own tone marks), so none is left out. Women first, then men, each by that
+  # score. Upstream names them by age and timbre; there are no named people behind them.
+  voices:
+    f_young_clear: [female, "Young, clear", 2]
+    f_mid_warm: [female, "Middle-aged, warm", 5]
+    f_elderly_low: [female, "Elderly, low", 7]
+    f_mid_clear: [female, "Middle-aged, clear", 4]
+    f_teen_bright: [female, "Teen, bright", 0]
+    f_elderly_soft: [female, "Elderly, soft", 6]
+    f_young_warm: [female, "Young, warm", 3]
+    f_young_bright: [female, "Young, bright", 1]
+    m_teen_bright: [male, "Teen, bright", 8]
+    m_mid_warm: [male, "Middle-aged, warm", 10]
+    m_young_clear: [male, "Young, clear", 9]
+    m_elderly_deep: [male, "Elderly, deep", 11]
+  # pythainlp and tltk, installed into voice typing's environment with --no-deps: tltk 1.11 declares scikit-learn
+  # ~=1.2 (no wheels for Python 3.14), gensim, nltk and sklearn-crfsuite, which only its taggers and parsers use;
+  # th2ipa needs none of them, and read aloud loads tltk/nlp.py without them (thai/g2p.py load_tltk; same output as
+  # the full install on 4,004 words and sentences, 2026-11-08), with a regex cache that makes it 10x faster. All
+  # pure Python and data: nothing for Smart App Control to judge; they loaded in a python.org 3.14 venv with it on,
+  # 2026-11-08.
+  no_deps: true
+  packages:
+    - pythainlp==5.4.0
+    - tltk==1.11
+    - tzdata==2026.6              # pythainlp's own dependency on Windows
+  packages_mb: 101                # installed size of the packages above, measured
+
+# ---------------------------------------------------------------- OpenClaw
+
+openclaw:
+  npm: openclaw@latest
+  node_winget_id: OpenJS.NodeJS.LTS
+  node_download_page: https://nodejs.org
+  # Node.js versions openclaw 2026.10.9 accepts (engines.node ">=24.22.1 <25 || >=26.12.1"): [from, below]; an empty
+  # "below" means no upper limit.
+  node_versions: [["24.22.1", "25.0.0"], ["26.12.1", ""]]
+
+# ---------------------------------------------------------------- winget configuration (stack.py build)
+
+# winget/configuration.winget (owner mode) and configuration.edge.winget (edge mode, adds edge_packages). elevated:
+# the package installs machine-wide and asks for administrator rights. Keep in step with docs/plans/INSTALL.md 2.1.
+winget:
+  packages:
+    - {id: uv, package: astral-sh.uv, description: "uv: Python, project environment and uv tools"}
+    - {id: git, package: Git.Git, description: Git, elevated: true}
+    - {id: ollama, package: Ollama.Ollama, description: Ollama (local models on the GPU)}
+    - {id: postgresql, package: PostgreSQL.PostgreSQL.17, description: "PostgreSQL 17 (LiteLLM request log, privacy-gate audit)", elevated: true}
+    - {id: ffmpeg, package: Gyan.FFmpeg, description: ffmpeg (video frames for the privacy gate)}
+    - {id: tesseract, package: UB-Mannheim.TesseractOCR, description: Tesseract OCR (Presidio Image Redactor), elevated: true}
+    - {id: exiftool, package: OliverBetz.ExifTool, description: "ExifTool (image, video and PDF metadata stripping)"}
+    - {id: qpdf, package: QPDF.QPDF, description: qpdf (drops old PDF revisions after metadata edits), elevated: true}
+  edge_packages:
+    - {id: openjdk, package: Microsoft.OpenJDK.25, description: OpenJDK 25 for Keycloak 26.8, elevated: true}
+    - {id: caddy, package: CaddyServer.Caddy, description: Caddy (TLS for the auth and chat domains)}
+
+# ---------------------------------------------------------------- what each feature's program takes
+
+# Disk and memory of each feature's own program, models aside (those are counted from the tables above).
+# ram_busy_gb and vram_busy_gb: more while it works (ComfyUI keeps its models after a job until Chat frees them).
+features:
+  gateway: {disk_gb: 0.6, ram_gb: 0.5}       # measured: LiteLLM 0.57 GB on disk, 0.3 GB working set
+  chat: {disk_gb: 1.9, ram_gb: 0.7}          # measured: 1.94 GB on disk
+  web_filter: {disk_gb: 0.01, ram_gb: 0.01}  # measured: 3.1 MB for Phishing Army's list; nothing runs
+  tracing: {disk_gb: 0.5, ram_gb: 0.4}       # measured: 0.54 GB on disk
+  images: {disk_gb: 16.8, ram_gb: 1.5, ram_busy_gb: 8.0, vram_gb: 0.4, vram_busy_gb: 10.5}   # measured: 16.8 GB, 11.6 GB peak
+  # measured 2026-11-27: environment 3.3 GB + SigLIP 2 so400m 4.3 GB + DINOv2 base 0.3 GB; 0.54 GB idle, 3.6 GB after a
+  # word and a photo search (text tower in bfloat16 on the CPU), 1.63 GB of GPU memory at the indexing peak. Held GPU
+  # memory counts 0: a search uses the GPU only with 1.5 GB free (1.07 GB until 10 idle minutes), and indexing takes the
+  # card only after unloading an idle chat model, so it never pushes another model out.
+  photos: {disk_gb: 7.9, ram_gb: 0.6, ram_busy_gb: 3.0, vram_gb: 0.0, vram_busy_gb: 1.7}
+  voice_typing: {disk_gb: 0.3, ram_gb: 0.4}  # measured: 0.25 GB environment
+  recordings: {disk_gb: 2.4, ram_gb: 0.5, vram_gb: 1.1}   # no longer offered; its figures size an old install
+  openclaw: {disk_gb: 0.5, ram_gb: 0.3}      # measured: 0.50 GB

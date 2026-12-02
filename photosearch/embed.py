@@ -163,8 +163,9 @@ class Encoders:
             return
         _, text_cls = self._classes()
         t = time.time()
-        self.text = _pretrained(text_cls, self.s.text_model, self.s.text_revision, torch.float32).eval()
-        self.log(f"[models] SigLIP text on cpu in {time.time() - t:.1f} s")
+        # bfloat16 on the CPU: half of float32's ~2.6 GB of RAM (its 256k-word vocabulary alone is 1.2 GB in float32)
+        self.text = _pretrained(text_cls, self.s.text_model, self.s.text_revision, torch.bfloat16).eval()
+        self.log(f"[models] SigLIP text on cpu (bfloat16) in {time.time() - t:.1f} s")
 
     def _load_dino(self, device: str) -> None:
         if self.dino is not None and self.dino_device == device:

@@ -14,6 +14,11 @@ from .query import parse_query
 from .search import Items, Searcher
 from .server import GROUP_LABELS, details_html, main_error_hook, make_server
 
+try:   # scripts/ is on PYTHONPATH when the stack starts the service (stacklib/photos.py); the self-test runs without it
+    from stacklib import usage_log
+except ImportError:
+    usage_log = None
+
 
 class PrivateLog:
     """<data_dir>/logs/index-errors.log: the only log that may name files and folders. Rotates at 5 MB."""
@@ -135,8 +140,9 @@ class App:
         query, filters = parse_query(text)
         top = int(filters.get("top") or body.get("top") or 24)
         top = max(1, min(100, top))
+        photo = bool(body.get("image"))
         try:
-            if body.get("image"):
+            if photo:
                 ans = self.searcher.image(imageio.from_data_uri(str(body["image"])), query, filters, top)
             elif query:
                 ans = self.searcher.text(query, filters, top)
@@ -144,6 +150,13 @@ class App:
                 return 400, {"error": "describe the photo, or attach a photo or a crop of one"}
         except ValueError as e:
             return 400, {"error": str(e)}
+        if usage_log:   # one record per search: its kind, time and number of results; never the query or a path
+            model = self.s.text_model.split("/")[-1]
+            usage_log.record("photo-search", f"{model} + {self.s.region_model.split('/')[-1]}" if photo else model,
+                             "embedding", client=self.s.usage_client or "Open WebUI", latency_ms=ans.took_ms,
+                             images=1 if photo else 0,
+                             detail={"query": "photo" if photo else "words",
+                                     "results": sum(len(h) for _k, h in ans.groups)})
         groups = [{"kind": kind, "label": GROUP_LABELS[kind], "items": [self._links(h) for h in hits]}
                   for kind, hits in ans.groups]
         st = self.indexer.status()

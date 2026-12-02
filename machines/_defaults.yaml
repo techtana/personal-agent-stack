@@ -1,20 +1,10 @@
-# Hardware classes and the model lineup each one gets.
+# Hardware classes and the model lineup each one gets, and the default of every setting.
 # `uv run scripts/stack.py doctor --write-profile` detects RAM/VRAM and picks a class;
-# the per-machine file (machines/<HOSTNAME>.yaml) can override any value here.
-# Verify tags with `ollama pull` before adding new models: sizes below were read from
-# ollama.com on 2026-10-24.
+# the per-machine file (machines/<HOSTNAME>.yaml, local to each computer and ignored by git) can override any value here.
+# The models a class may name, their download sizes, and every version and URL the installer uses are in
+# config/installer.yaml (the installer's catalog).
 
 schema_version: 1
-
-model_catalog:
-  # id -> ollama tag, approx download size, role notes
-  qwen2.5-coder:1.5b-base: {size_gb: 1.0,  role: fim,       notes: "Apache-2.0 FIM/autocomplete; always resident (~1.3 GB VRAM)"}
-  nomic-embed-text:        {size_gb: 0.3,  role: embed,     notes: "local embeddings for RAG/eval similarity"}
-  qwen3.5:9b:              {size_gb: 6.6,  role: small,     notes: "dense 9B, fits 12 GB fully at 16k ctx with q8_0 KV; tools+thinking"}
-  qwen3.6:35b-a3b-coding:  {size_gb: 23,   role: primary,   notes: "MoE 35B/3B-active coding tune; experts offloaded to RAM by llama.cpp fit; needs >=28 GB RAM"}
-  qwen3.6:35b-a3b:         {size_gb: 23,   role: primary,   notes: "general MoE sibling of the coding tune"}
-  flint:40b-a2b:           {size_gb: 23,   role: reviewer,  notes: "Apache-2.0 MoE 40B/2.5B-active (Recursive); vendor SWE-bench Verified 74.2; second-opinion reviewer"}
-  gpt-oss:20b:             {size_gb: 13,   role: reviewer,  notes: "different-family reviewer; spills ~1-2 GB to CPU on 12 GB"}
 
 hardware_classes:
   # evaluated top-down; first match wins
@@ -76,6 +66,7 @@ ports:
   open_webui: 3000
   comfyui: 8188     # image, video and music generation (media)
   kokoro: 8880      # text to speech, OpenAI-compatible /v1/audio/speech
+  dictation: 8790   # voice typing app: local control endpoint (health, toggle) for the tray
   photo_search: 8190  # private photo search; answers searches from Open WebUI's process only
 
 services:
@@ -87,7 +78,20 @@ services:
   open_webui: native
   comfyui: 'off'    # native once media.root is set and `stack.py setup` installed it
   kokoro: 'off'     # native once `stack.py setup` installed Kokoro-FastAPI under media.root
+  dictation: 'off'  # voice typing (Whisper, any app); native once `stack.py dictate install` built its environment
   photo_search: 'off'  # native once `stack.py photos install` set it up (photo_search.data_dir must be set)
+
+autostart:
+  # Which of the services above the tray starts when it starts (at login): false leaves one stopped until you click
+  # its Start. A service that is off above never starts. Set with "Start with the tray" on the tray's Services card.
+  litellm: true
+  phoenix: true
+  orchestrator: true
+  open_webui: true
+  comfyui: true
+  kokoro: true
+  dictation: true
+  photo_search: true
 
 media:
   # Image, video, music and speech tools (docs/design/plans/2026-11-01-multimodal-stack.md). Set `root` per machine,
@@ -101,11 +105,107 @@ media:
   image_workflow: z_image_turbo   # config/comfyui/workflows/<name>.json
   image_size: 1024x1024
   image_steps: 8
+  # Recordings: local Whisper (faster-whisper) behind an MCP server for Claude Desktop / Cowork (`stack.py whisper`).
+  # large-v3-turbo in int8_float16 takes ~1.1 GB of VRAM next to the chat model; `small` on the CPU when CUDA fails.
+  whisper_model: large-v3-turbo
+  whisper_compute: int8_float16
+  whisper_cpu_model: small
+
+dictation:
+  # Voice typing in any app (scripts/stacklib/dictation; docs/manuals/user-guide.md "Voice typing"). A floating mic
+  # button and a hotkey record the microphone; Whisper (faster-whisper) transcribes on this machine; the cleanup uses a
+  # private gateway alias. Audio stays in memory. The button's right-click menu changes mode, style, language and insert.
+  hotkey: ctrl+alt+d         # tap: listen until you stop talking; hold: talk while held. Esc cancels. (Ctrl+Alt+Space
+                             # is the Claude desktop app's quick entry)
+  mode: polish               # polish: type when you finish, cleaned up | live: type each phrase when you pause
+  style: clean               # polish cleanup: verbatim | clean (fillers, false starts, punctuation) | concise (also shorter)
+  language: auto             # auto, or any of Whisper's 100 language codes: en, de, es, ...
+  model: large-v3-turbo      # faster-whisper model on the GPU (1.6 GB, cached in HF_HOME)
+  cpu_model: small           # used when the GPU is not available (turbo needs ~10 s per 15 s of speech on a 6-core CPU)
+  device: auto               # auto (GPU when it works) | cuda | cpu
+  compute_type: auto         # int8_float16 on the GPU, int8 on the CPU
+  silence_stop_s: 3.0        # stop after this much quiet once you have spoken
+  start_timeout_s: 8.0       # stop if you say nothing at all
+  phrase_pause_s: 0.7        # a pause this long ends a phrase (live mode types it)
+  max_minutes: 10            # hard limit per recording
+  insert: paste              # paste (clipboard restored afterwards) | type (simulated keystrokes)
+  cleanup_model: local-small # gateway alias for the cleanup (private models only)
+  cleanup_prompt: ''         # '' = built-in instructions (dictation/cleanup.py); edit in tray Settings > Voice typing > Advanced
+  vocabulary: ''             # words Whisper should expect, e.g. 'Logseq, LiteLLM, Ollama, Qwen'
+  mic: ''                    # '' = the Windows default input; else part of the device name
+  unload_after_min: 30       # free Whisper's VRAM after this many idle minutes (0 = never)
+  button: true               # show the floating button (the hotkey works either way)
+  keep_minutes: 30           # minutes .run\dictation\voice-history.jsonl keeps what you said and what was typed (1 to
+                             # 43200; History and Paste last text again in the button's menu); older entries are deleted
+  env_dir: ''                # '' = <media.root>\dictation, or .run\dictation without a media root
+
+refine:
+  # Refine selected text in any app (part of the voice typing app; docs/manuals/user-guide.md "Refine selected text").
+  # Select text, then click the pencil button next to the mic or press the hotkey: the selection is copied, rewritten
+  # by a private gateway alias, checked, and pasted over the selection if it is still selected. Each suggestion is
+  # kept, with the text it replaced, in .run\dictation\refine-log.jsonl for keep_minutes, then deleted (History and
+  # Revert in the button's menu work within that time).
+  hotkey: ctrl+alt+r         # refine with the default style ('' = none; it replaces Word's Ctrl+Alt+R for (R))
+  menu_hotkey: ctrl+alt+shift+r  # a menu of every style at the text cursor; 1-9 picks one ('' = none)
+  default: polish            # polish | grammar | concise | professional | friendly | simple | bullets | your own id
+  model: local-primary       # gateway alias that rewrites (private models only)
+  button: true               # show the refine button next to the mic button (the hotkey works either way)
+  max_chars: 10000           # longest selection sent in one go
+  timeout_s: 120             # give up waiting for the model after this long; nothing is replaced
+  keep_minutes: 30           # minutes the refine log keeps an entry (1 to 43200); older ones are deleted
+  auto_copy: false           # true: the refined text also goes on the clipboard (replacing what you copied);
+                             # false: only the Copy button in the bubble puts it there
+  prompts: {}                # your own styles, shown in the button's menu: id: instructions, or id: {name, prompt}.
+                             # A built-in id replaces that style's instructions. Example (in machines/<HOST>.yaml):
+                             #   prompts:
+                             #     my-voice: Rewrite in my voice. Short sentences, active verbs, no jargon.
+                             #     email-reply: {name: Email reply, prompt: Turn my notes into a short polite email.}
+
+read_aloud:
+  # Read selected text aloud in any app (an optional part of the voice typing app; docs/manuals/user-guide.md "Read
+  # aloud"). Select text, then click the speaker button next to the mic or press the hotkey: the selection is copied
+  # (your clipboard is put back), cleaned for listening and spoken on this PC, sentence by sentence. Nothing is saved.
+  enabled: false             # the installer's Read aloud feature (or `stack.py read-aloud install`) turns it on
+  hotkey: ctrl+alt+s         # read the selection; pressed while it reads, it stops ('' = none; Word uses it to split
+                             # the window, JetBrains IDEs for Settings)
+  voice: af_heart            # a Kokoro voice (af_heart, am_michael, bf_emma, ff_siwis, ...) or windows:<name> for a
+                             # Windows voice (`stack.py read-aloud voices` lists them)
+  speed: 1.0                 # 0.5 to 2.0
+  auto_language: true        # text clearly in another language gets a voice for that language when there is one
+  voices: {}                 # language -> voice for auto_language, e.g. {fr: ff_siwis, de: 'windows:Microsoft Katja'}
+  button: true               # show the speaker button next to the mic (the hotkey works either way)
+  esc_stops: true            # Esc stops a reading (Esc is taken from other apps only while it reads)
+  kokoro: fp32               # Kokoro-82M weights: fp32 (326 MB) | int8 (92 MB, as fast on this CPU) | off (Windows voices)
+  device: auto               # where Kokoro runs: auto (the GPU when its libraries are installed) | gpu | cpu. The GPU
+                             # makes a sentence in ~0.3 s with 1 GB of GPU memory; the CPU in ~1.5 s. `read-aloud
+                             # install` adds the GPU libraries (~0.8 GB) for gpu, or auto on a PC with an NVIDIA card
+  max_chars: 20000           # longest selection read in one go; longer ones are cut at a sentence
+  pause_sentence_ms: 300     # silence after a sentence (the voices' own silence around it is trimmed first)
+  pause_item_ms: 600         # after a list item, heading or table row
+  pause_paragraph_ms: 1000   # after a paragraph
+  break_every: 5             # a longer break after this many sentences in a row (0 = never); a paragraph restarts it
+  break_ms: 1500             # how long that break is
+  unload_after_min: 30       # free Kokoro's memory after this many idle minutes (0 = never)
+
+web_filter:
+  # Blocked sites (policy/web-filter.yaml; docs/manuals/user-guide.md "Blocked sites"): sites with security problems or
+  # that take data from users, kept away from Open WebUI's web search and page fetches, the stack's one web reader.
+  # Claude Desktop and Claude Code are outside the stack: /claude-security-audit reports what covers them there.
+  enabled: true
+  block: ''                  # your own sites, one per line (a site covers its subdomains; # starts a comment)
+  allow: ''                  # sites never blocked, even when a list names them
+  exfiltration: true         # request catchers and tunnels (ships with the stack)
+  data_brokers: true         # people-search and data broker sites (ships with the stack)
+  phishing: true             # Phishing Army, downloaded
+  threats: false             # Hagezi TIF mini (~190,000 sites), downloaded; slows each web search by seconds
+  refresh_hours: 24          # how often the downloaded lists are fetched again
+  max_sites: 25000           # most sites in Open WebUI's web search filter, which checks them one by one: about
+                             # 0.2 s per 10,000 sites per search. Your own sites and the shipped lists come first
 
 photo_search:
   # Private photo search for Open WebUI's "Photo search" model (docs/design/plans/2026-11-07-photo-search.md).
-  # The folders to index are chosen in the tray's Photos tab and kept in <data_dir>\config.json, never here: folder
-  # names are personal and this repository is public. Only Open WebUI's own process may search (decision P4).
+  # The folders to index are chosen in the tray's Photos tab and kept in <data_dir>\config.json, not in the machine
+  # profile, which sits in the stack's folder where agent sessions work. Only Open WebUI's own process may search (P4).
   data_dir: ''            # private index (catalog, vectors, thumbnails, keys); must be OUTSIDE agent_access.allowed_roots
   program_dir: ''         # the service's Python environment; '' = <media.root>\photo-search (inside the allowed roots)
   text_model: google/siglip2-so400m-patch14-384      # Apache-2.0: text and whole-photo vectors, many languages
@@ -149,3 +249,9 @@ claude_code:
     sonnet_model: local-primary
     opus_model: local-primary      # private aliases only; the build refuses anything else
     max_output_tokens: 8192
+
+claude_access:
+  # Claude Code uses the gateway and the agent tools with keys of its own (LITELLM_CLAUDE_KEY,
+  # ORCHESTRATOR_CLAUDE_BEARER in .env), never the stack's. Off: both services refuse those keys from the next request
+  # (tray: Overview > Claude). It cannot stop a program that reads the stack's own keys from .env (scripts/stacklib/claude_access.py).
+  enabled: true

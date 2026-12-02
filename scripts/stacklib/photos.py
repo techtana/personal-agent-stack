@@ -58,14 +58,37 @@ def installed(profile: dict) -> bool:
     return bool(py and py.exists())
 
 
+def model_dirs(profile: dict) -> list[tuple[str, Path]]:
+    """(repository, its folder in the Hugging Face cache) for the two models."""
+    from . import uninstall
+
+    return [(repo, uninstall.hf_repo_dir(profile, repo)) for repo, _rev in models(profile)]
+
+
+def models_cached(profile: dict) -> bool:
+    """Both models' weights are in the Hugging Face cache (refs/<revision> names a snapshot holding a .safetensors)."""
+    for (repo, rev), (_r, folder) in zip(models(profile), model_dirs(profile)):
+        ref = folder / "refs" / (rev or "main")
+        sha = ref.read_text(encoding="utf-8").strip() if ref.is_file() else (rev if len(rev or "") == 40 else "")
+        snap = folder / "snapshots" / sha if sha else None
+        if not (snap and snap.is_dir() and any(snap.glob("*.safetensors"))):
+            return False
+    return True
+
+
 def data_dir(profile: dict) -> Path | None:
     d = ps(profile).get("data_dir")
     return Path(d) if d else None
 
 
+TEXT_MODEL = "google/siglip2-so400m-patch14-384"      # machines/_defaults.yaml photo_search.text_model
+REGION_MODEL = "facebook/dinov2-with-registers-base"  # and region_model; here for profiles without the section
+
+
 def models(profile: dict) -> list[tuple[str, str]]:
     s = ps(profile)
-    return [(s["text_model"], s.get("text_revision") or "main"), (s["region_model"], s.get("region_revision") or "main")]
+    return [(s.get("text_model") or TEXT_MODEL, s.get("text_revision") or "main"),
+            (s.get("region_model") or REGION_MODEL, s.get("region_revision") or "main")]
 
 
 def service_settings(profile: dict) -> dict:
@@ -92,17 +115,28 @@ def service_settings(profile: dict) -> dict:
     return out
 
 
+def service_env(profile: dict) -> dict[str, str]:
+    """The service's environment: enough for Python, CUDA and Windows, its settings, and none of .env's secrets."""
+    from . import usage_log
+
+    env = {k: v for k, v in os.environ.items() if k.upper() in ENV_KEEP or k.upper().startswith(("CUDA_", "NVIDIA_"))}
+    # PYTHONPATH: scripts/, for stacklib.usage_log (one usage record per indexing batch and per search, for the
+    # tray's Usage tab: counts and timings, never a path or a query).
+    env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
+               PYTHONPATH=str(REPO / "scripts"), PHOTO_SEARCH_SETTINGS=json.dumps(service_settings(profile)),
+               **usage_log.env_for(profile))
+    hf = (profile.get("media") or {}).get("hf_home")
+    if hf:
+        env["HF_HOME"] = hf
+    return env
+
+
 def service_command(profile: dict) -> dict | None:
     """Command, cwd and env for `photo_search`, or None while it is not installed (start() then says so)."""
     if not installed(profile) or not data_dir(profile):
         return None
-    env = {k: v for k, v in os.environ.items() if k.upper() in ENV_KEEP or k.upper().startswith(("CUDA_", "NVIDIA_"))}
-    env.update(PYTHONUTF8="1", PYTHONIOENCODING="utf-8", HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
-               PHOTO_SEARCH_SETTINGS=json.dumps(service_settings(profile)))
-    hf = (profile.get("media") or {}).get("hf_home")
-    if hf:
-        env["HF_HOME"] = hf
-    return {"cmd": [str(program_python(profile)), "-m", "photosearch", "serve"], "cwd": str(REPO), "env": env}
+    return {"cmd": [str(program_python(profile)), "-m", "photosearch", "serve"], "cwd": str(REPO),
+            "env": service_env(profile)}
 
 
 # ---------------------------------------------------------------- install
@@ -190,8 +224,7 @@ def selftest(profile: dict, device: str | None = None) -> dict:
     """Run the service's self-test on generated pictures in <program_dir>/selftest (inside the allowed roots)."""
     if not installed(profile):
         raise RuntimeError("photo search is not installed; run `uv run scripts/stack.py photos install`")
-    cmd = service_command(profile) or {}
-    env = cmd.get("env") or {}
+    env = service_env(profile)   # its own throwaway index: the profile needs no index folder for this
     work = program_dir(profile) / "selftest"
     r = subprocess.run([str(program_python(profile)), "-m", "photosearch", "selftest", "--dir", str(work),
                         *(["--device", device] if device else [])], cwd=REPO, env=env, capture_output=True, text=True,
@@ -348,6 +381,26 @@ def provision_pipe(profile: dict) -> str:
             note += ("; WARNING: Open WebUI sends chat titles and tags to a task model (task.model.external); photo-search "
                      "chats then pass through it. Clear it in Admin > Settings > Interface to keep them in the Pipe")
         return note
+    finally:
+        con.close()
+
+
+def deactivate_pipe(profile: dict) -> bool:
+    """Switch the Photo search model off in Open WebUI (photo search removed), after a dated backup. True if it was on."""
+    db = media.openwebui_db(profile)
+    if not db.exists():
+        return False
+    con = sqlite3.connect(db, timeout=30)
+    try:
+        row = con.execute("SELECT is_active FROM function WHERE id=?", (PIPE_ID,)).fetchone()
+        if not row or not row[0]:
+            return False
+        shutil.copy2(db, db.with_name(f"{db.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}-photos"))
+        with con:
+            con.execute("UPDATE function SET is_active=0, updated_at=? WHERE id=?", (int(time.time()), PIPE_ID))
+        return True
+    except sqlite3.Error:
+        return False
     finally:
         con.close()
 

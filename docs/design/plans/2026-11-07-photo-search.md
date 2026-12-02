@@ -1,7 +1,8 @@
 # Private photo search for Open WebUI
 
 **Status:** built and self-tested 2026-11-07 on branch `claude/personal-agent-photo-search-adac30` (service, Pipe,
-stack integration, tests; environment and models installed on SEKAIHOME). Not yet run on the owner's photos; the owner
+stack integration, tests; environment and models installed on the reference PC); merged with main's installer feature
+catalog on 2026-11-27 (an optional feature in the installer and the tray). Not yet run on the owner's photos; the owner
 switches it on, chooses the folders and starts the first index.
 
 ## 1. Goal
@@ -77,16 +78,18 @@ alternative); a vision chat model writing captions (slow; later package).
 
 - The service binds 127.0.0.1, refuses foreign `Host` headers and sends no CORS headers.
 - `/v1/search` needs the API key **and** the caller must be Open WebUI: the TCP table maps the client's port to its
-  process, which must be the process listening on Open WebUI's port (or its child), and, when the stack recorded
-  Open WebUI's pid, that recorded process with its start time.
-- The Pipe's valves hold the path of the key file, not the key, because Open WebUI's database is inside the
-  repository checkout. The Pipe answers Open WebUI's title, tag and follow-up tasks itself.
+  process, which must be the process listening on Open WebUI's port (not a child of it), and, when the stack
+  recorded Open WebUI's pid, that recorded process (or its launcher's child) with its start time.
+- The Pipe's valves hold the path of the key file, not the key, because any program the owner runs can read Open
+  WebUI's database (and it sat in the repository checkout before the stack moved into an app folder of its own). The
+  Pipe answers Open WebUI's title, tag and follow-up tasks itself.
 - The service log in `.run\logs` holds counts and timings only; paths go to `D:\photo-index\logs\index-errors.log`.
 - The service gets a minimal environment (none of `.env`'s secrets) and runs with the Hugging Face hub offline.
-- Honest limit: on one Windows account any program the owner runs could read the index folder, and Open WebUI's
-  own data (chats, uploaded query photos) sits in `.run\open-webui` inside the repository. The controls are: no
-  interface for Claude, the index outside agent folders, a search API that answers only Open WebUI, opaque links in
-  chats, and rule 10 in AGENTS.md. Moving Open WebUI's data folder out of the repository is a follow-up.
+- Honest limit: on one Windows account any program the owner runs could read the index folder and Open WebUI's own
+  data (chats, uploaded query photos). Since the stack runs as an app apart from the source checkout (main,
+  2026-11-08), that data sits in `.run\open-webui` in the app's folder, outside the checkout where agent sessions
+  work. The controls are: no interface for Claude, the index outside agent folders, a search API that answers only
+  Open WebUI, opaque links in chats, and rule 12 in AGENTS.md.
 
 ## 4. What was built
 
@@ -95,7 +98,8 @@ alternative); a vision chat model writing captions (slow; later package).
 | Service | `photosearch/` (config, catalog, scanner, imageio, tiles, links, peer, gpu, query, vectors, embed, verify, search, indexer, server, service, fetch, selftest) |
 | Pipe | `config/openwebui/functions/photo_search.py` (hand-written) |
 | Stack | `scripts/stacklib/photos.py`; hooks in `profile.py`, `paths.py`, `services.py`, `settings.py`, `install.py`, `installer.py`, `smoke.py`, `stack.py`, `tray.py` (Photos tab) |
-| Profile | `machines/_defaults.yaml` (`ports.photo_search`, `services.photo_search`, `photo_search:`), `machines/SEKAIHOME.yaml` (`photo_search.data_dir`) |
+| Installer feature (2026-11-27) | `features.py` (feature `photos`: estimate, status, switch, opt-in), `config/installer.yaml` (`features.photos` footprint), `syscheck.py` (verdict), `uninstall.py` (Remove keeps the index), `storage.py` (program, models, index), `usage.py` (source `photo-search`), `procname.py` (PAS-PhotoSearch) |
+| Profile | `machines/_defaults.yaml` (`ports.photo_search`, `services.photo_search`, `autostart.photo_search`, `photo_search:`); the local `machines/<HOST>.yaml` (`photo_search.data_dir`, written by the installer) |
 | Tests | `tests/test_photosearch_core.py`, `test_photosearch_server.py`, `test_photosearch_vectors.py` (numpy), `test_photos.py`, `test_photo_pipe.py`; `photosearch selftest` end to end on generated pictures |
 
 ## 5. Verification
@@ -110,11 +114,12 @@ alternative); a vision chat model writing captions (slow; later package).
   Photo search: three descriptions, a cropped copy, an object photographed elsewhere, a HEIC photo, a details page,
   and a day-old chat whose links have expired.
 
-### Measured on SEKAIHOME (2026-11-07, generated pictures only)
+### Measured on the reference PC (an RTX 3060 12 GB; 2026-11-07 and 2026-11-27, generated pictures only)
 
 | What | Result |
 |---|---|
 | Install | 183 s; Smart App Control accepted every module, including the new OpenCV 5.0.0 and pillow-heif 1.8.1 |
+| Memory (2026-11-27) | 0.54 GB of RAM idle, 2.9 GB after a word search (the text tower in bfloat16 on the CPU; 4.4 GB in float32), 3.6 GB after a photo search, 1.07 GB of GPU memory held after a photo search until 10 idle minutes; the index takes about 94 KB per photo |
 | Self-test | 9/9 on the GPU |
 | Indexing, 48 generated 12 MP JPEGs (53 tiles each) | 4.0 photos/s on the RTX 3060 (2.3/s before the tiles were cut on the GPU), peak 1.6 GB VRAM; so about 1.2 h for 17k photos and 3.5 h for 50k. CPU: 12.9 s per photo |
 | Queries | words 0.3 s warm (2.2 s the first time, while the text tower loads); photo about 1 s warm (about 4 s the first time) |
@@ -127,4 +132,3 @@ alternative); a vision chat model writing captions (slow; later package).
 - Captions and text in photos from a local vision model (package M1), for very specific word searches.
 - RAW formats; a cheaper one-pass DINOv2 with pooled regions if indexing is too slow; tuning thresholds on the
   owner's first searches.
-- Move Open WebUI's data folder out of the repository.

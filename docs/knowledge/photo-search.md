@@ -66,11 +66,11 @@ twice), and JPEGs are decoded at reduced size straight from the compressed data 
 - Everything runs on this machine. The models are downloaded once, after a licence check, and the service runs with
   the Hugging Face hub offline.
 - The index is as private as the photos: it holds a thumbnail of each. It lives outside every folder agent sessions
-  may use, and outside the repository.
+  may use, outside the stack's own folders and outside the source checkout.
 - Only Open WebUI may search. A key alone cannot ensure that, because Open WebUI stores its settings in a database
-  inside the repository. So the service also asks Windows which process owns the other end of each search
-  connection, and accepts only the process listening on Open WebUI's port (and, when the stack started Open WebUI,
-  that very process, checked by its start time). On one Windows account this raises the bar; it is not a wall. A
+  any program the owner runs can read. So the service also asks Windows which process owns the other end of each
+  search connection, and accepts only the process listening on Open WebUI's port (and, when the stack started Open
+  WebUI, that very process, checked by its start time). On one Windows account this raises the bar; it is not a wall. A
   separate account for agents would be (see [agent-file-isolation.md](agent-file-isolation.md)).
 - Chats keep only links that expire after a day. The details page with the path, date and camera is served live by
   the photo service and is never stored in the chat.

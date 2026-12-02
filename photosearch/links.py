@@ -1,7 +1,7 @@
 """Signed, expiring links for thumbnails (/t), originals (/o) and details pages (/d).
 
-Open WebUI keeps every chat in its own database, which sits inside the repository checkout. So a search answer carries
-only these opaque links: no path, date or camera. A link names an item, an expiry time and optionally a match box, and is
+Open WebUI keeps every chat in its own database, which any program the owner runs can read. So a search answer
+carries only these opaque links: no path, date or camera. A link names an item, an expiry time and optionally a match box, and is
 signed with the link key from <data_dir>/keys.json; after `link_hours` it stops working.
 """
 from __future__ import annotations

@@ -1,4 +1,7 @@
-"""Ollama: environment variables, lifecycle, pulls, benchmark."""
+"""Ollama: environment variables, lifecycle, pulls, benchmark.
+
+bench() and warm() call Ollama directly, not through the gateway, so each call writes its own usage record (source
+ollama) for the tray's Usage tab. Pulls and unloads run no model and record nothing."""
 from __future__ import annotations
 
 import json
@@ -9,7 +12,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import IS_WINDOWS, info, warn, which
+from . import IS_WINDOWS, info, usage_log, warn, which
 
 
 def api(base: str, path: str, payload: dict | None = None, timeout: int = 600) -> dict:
@@ -24,6 +27,50 @@ def version(base: str) -> str | None:
         return api(base, "/api/version", timeout=5).get("version")
     except (urllib.error.URLError, OSError, ValueError):
         return None
+
+
+def app_settings_db() -> Path:
+    return Path(os.environ.get("LOCALAPPDATA", "")) / "Ollama" / "db.sqlite"
+
+
+def app_model_location(db: Path | None = None) -> str:
+    """The folder set in the Ollama app's own Settings > Model location (Windows), or "" when none is set or it cannot
+    be read. The app starts its server with that folder, so it wins over the OLLAMA_MODELS environment variable: setup
+    can write OLLAMA_MODELS and restart Ollama, and the models still go to this folder. Read-only; the table is the
+    app's, so a missing table or column means "not set"."""
+    if db is None:
+        if not IS_WINDOWS:
+            return ""
+        db = app_settings_db()
+    if not db.is_file():
+        return ""
+    import sqlite3
+
+    try:
+        con = sqlite3.connect(f"{db.as_uri()}?mode=ro", uri=True, timeout=2)
+        try:
+            row = con.execute("SELECT models FROM settings LIMIT 1").fetchone()
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError, ValueError):
+        return ""
+    return str(row[0]).strip() if row and row[0] else ""
+
+
+def model_names(base: str, timeout: float = 3) -> set[str] | None:
+    """Models the running Ollama has (`/api/tags`), each with and without ":latest"; None when it does not answer."""
+    try:
+        models = api(base, "/api/tags", timeout=timeout).get("models", [])
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    names: set[str] = set()
+    for m in models:
+        n = m.get("name") or m.get("model") or ""
+        if n:
+            names.add(n)
+            if n.endswith(":latest"):
+                names.add(n[: -len(":latest")])
+    return names
 
 
 def set_user_env(env: dict[str, str]) -> list[str]:
@@ -143,7 +190,17 @@ def warm(base: str, model: str, num_ctx: int, options: dict | None = None, timeo
     num_ctx and options must match the gateway deployment, or that request reloads the runner. No keep_alive is sent:
     OLLAMA_KEEP_ALIVE decides how long the model stays, as it does for gateway requests."""
     t0 = time.time()
-    api(base, "/api/generate", {"model": model, "stream": False, "options": {"num_ctx": num_ctx, **(options or {})}}, timeout=timeout)
+    r: dict = {}
+    failed = ""
+    try:
+        r = api(base, "/api/generate", {"model": model, "stream": False, "options": {"num_ctx": num_ctx, **(options or {})}}, timeout=timeout)
+    except Exception as e:
+        failed = type(e).__name__
+        raise
+    finally:
+        usage_log.record("ollama", model, "load", client="Warm-up", status="failure" if failed else "success",
+                         error=failed, latency_ms=(time.time() - t0) * 1000,
+                         load_ms=(r.get("load_duration") or 0) / 1e6 or None, detail={"num_ctx": num_ctx})
     return time.time() - t0
 
 
@@ -203,6 +260,9 @@ def bench(base: str, model: str, num_ctx: int, num_predict: int = 256, runs: int
         wall = time.time() - t0
         ev, evd = r.get("eval_count", 0), r.get("eval_duration", 1)
         pe, ped = r.get("prompt_eval_count", 0), r.get("prompt_eval_duration", 1)
+        usage_log.record("ollama", model, "chat", client="Stack scripts", latency_ms=wall * 1000,
+                         load_ms=r.get("load_duration", 0) / 1e6, input_ms=ped / 1e6, run_ms=evd / 1e6,
+                         input_tokens=pe, output_tokens=ev, detail={"num_ctx": num_ctx, "purpose": "bench"})
         results.append(
             {
                 "run": i + 1,
