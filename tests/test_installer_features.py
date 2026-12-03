@@ -394,6 +394,25 @@ class InstallerWindow(Temp):
         self.assertTrue(self.app.retry_btn.winfo_manager())
         self.assertEqual(str(self.app.retry_btn.cget("style")), "Accent.TButton")   # run again is the next step
 
+    def test_a_long_step_list_scrolls_and_keeps_the_buttons_on_screen(self):
+        """Long step details pushed the log and Close below a 1080-pixel screen's edge with no way to scroll."""
+        long = "a detail that wraps over several lines in the step list; " * 6
+        steps = [{"id": f"s{i}", "title": f"Step {i}", "status": "done", "detail": long, "fraction": None}
+                 for i in range(18)]
+        install.read_state.return_value = {"status": "done", "steps": steps}
+        with mock.patch.object(self.root, "winfo_screenheight", return_value=700):
+            self.app.show_progress()
+            for _ in range(4):
+                self.root.update()   # <Configure> events size the steps box
+        canvas = self.app.canvas
+        self.assertLessEqual(self.root.winfo_reqheight(), 700 - 60)   # the window fits, title bar and taskbar too
+        self.assertLess(canvas.winfo_reqheight(), float(str(canvas.cget("scrollregion")).split()[3]))
+        canvas.event_generate("<MouseWheel>", delta=-120, when="now")
+        self.assertGreater(canvas.yview()[0], 0)   # the wheel scrolls the steps
+        top = canvas.yview()[0]
+        self.app.log.event_generate("<MouseWheel>", delta=-120, when="now")
+        self.assertEqual(canvas.yview()[0], top)   # but not while the pointer is over the log, which scrolls itself
+
     def check(self) -> syscheck.Report:
         import time
 
