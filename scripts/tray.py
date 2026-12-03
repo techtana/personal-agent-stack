@@ -136,6 +136,8 @@ OLLAMA_SLOTS = 4   # rows for Ollama's runners, one per loaded model (OLLAMA_MAX
 REPAIR_STATES = {"Models missing", "Model missing", "Files missing", "Not in Claude Desktop"}
 # Spacing tokens (px), so every card uses the same few gaps.
 GAP_XS, GAP_S, GAP_M, GAP_L, GAP_XL = 4, 8, 12, 16, 24
+# A state in a tinted chip (stacklib/theme.py), by level.
+BADGE = {"ok": "Badge.Good.TLabel", "warn": "Badge.Warn.TLabel", "bad": "Badge.Bad.TLabel", "off": "Badge.Off.TLabel"}
 BTN_A, BTN_B = 13, 10   # widths (characters) of the two action columns: Open / Hide / Show, and Start / Stop
 # Storage bar: categorical slots 1-3 of the dataviz palette (blue, orange, aqua), stepped per theme. Validated against
 # the card colours: they pass the colour-vision checks in both themes; light aqua is below 3:1 on the card, so the
@@ -868,10 +870,8 @@ class TrayApp:
         self.t = theme.apply(self.root)
 
     def _card(self, parent, title: str | None = None, **grid) -> ttk.Frame:
-        outer = tk.Frame(parent, bg=self.t["border"], padx=1, pady=1)
-        outer.grid(sticky="nsew", **grid)
-        inner = ttk.Frame(outer, style="Card.TFrame", padding=GAP_L)
-        inner.pack(fill="both", expand=True)
+        inner = ttk.Frame(parent, style="CardBox.TFrame", padding=GAP_L)   # rounded and outlined (stacklib/theme.py)
+        inner.grid(sticky="nsew", **grid)
         if title:
             ttk.Label(inner, text=title, style="Card.Title.TLabel").grid(row=0, column=0, columnspan=10, sticky="w", pady=(0, GAP_M))
         return inner
@@ -882,7 +882,8 @@ class TrayApp:
         the current tab (see _wheel)."""
         holder = tk.Frame(parent, bg=bg)
         canvas = tk.Canvas(holder, bg=bg, highlightthickness=0, height=1)
-        sb = ttk.Scrollbar(holder, orient="vertical", command=canvas.yview)
+        sb = ttk.Scrollbar(holder, orient="vertical", command=canvas.yview,
+                           style="Page.Vertical.TScrollbar" if bg == self.t["page"] else "Vertical.TScrollbar")
 
         def yset(first, last) -> None:
             if float(first) <= 0 and float(last) >= 1:
@@ -950,12 +951,12 @@ class TrayApp:
         self.head_sub = ttk.Label(head, text="", style="HeadSub.TLabel")
         self.head_sub.grid(row=1, column=0, sticky="w")
         head.columnconfigure(0, weight=1)
-        pill = tk.Frame(head, bg=t["card"], highlightbackground=t["border"], highlightthickness=1)
+        pill = ttk.Frame(head, style="Pill.TFrame", padding=(10, 5, 14, 5))
         pill.grid(row=0, column=1, rowspan=2, sticky="e")
-        self.pill_dot = tk.Label(pill, text="●", bg=t["card"], font=(FONT, 12))
-        self.pill_dot.pack(side="left", padx=(10, 4), pady=4)
-        self.pill_text = tk.Label(pill, text="", bg=t["card"], fg=t["ink"], font=(FONT, 10))
-        self.pill_text.pack(side="left", padx=(0, 12))
+        self.pill_dot = tk.Label(pill, text="●", bg=t["card"], font=(FONT, 12), bd=0)
+        self.pill_dot.pack(side="left", padx=(0, 6))
+        self.pill_text = tk.Label(pill, text="", bg=t["card"], fg=t["ink"], font=(FONT, 10), bd=0)
+        self.pill_text.pack(side="left")
 
         self.tabs = ttk.Notebook(w)
         self.tabs.pack(fill="both", expand=True, padx=18, pady=(4, 18))
@@ -1003,7 +1004,7 @@ class TrayApp:
         self.stop_btn.pack(side="left")
         ttk.Button(bar, text="Logs", command=self.open_logs).pack(side="left", padx=GAP_XS)
         self.startup_var = tk.BooleanVar(value=startup.is_installed())
-        ttk.Checkbutton(bar, text="Start at login", style="Page.TCheckbutton", variable=self.startup_var,
+        ttk.Checkbutton(bar, text="Start at login", style="Page.Switch.TCheckbutton", variable=self.startup_var,
                         command=self._toggle_startup).pack(side="right")
 
     def _service_order(self) -> list[str]:
@@ -1058,10 +1059,10 @@ class TrayApp:
             auto = None
             if svc in services.SERVICE_ORDER:   # Local models is the Ollama app's to start, not the tray's
                 var = tk.BooleanVar(value=services.starts_with_tray(self.profile, svc))
-                box = ttk.Checkbutton(names, text="Start with the tray", variable=var,
+                box = ttk.Checkbutton(names, text="Start with the tray", variable=var, style="Switch.TCheckbutton",
                                       command=lambda s=svc, v=var: self.set_autostart(s, v))
                 auto = (box, var)   # shown by _render_services where the stack starts the module
-            state = ttk.Label(card, text="", style="Card.Sub.TLabel", width=-20)
+            state = ttk.Label(card, text="", style="Badge.Off.TLabel")
             state.grid(row=row, column=2, sticky="nw", padx=GAP_M)
             actions = ttk.Frame(card, style="Card.TFrame")
             actions.grid(row=row, column=3, sticky="ne", padx=(0, GAP_S))
@@ -1287,7 +1288,7 @@ class TrayApp:
             load.pack(anchor="w")
             detail = ttk.Label(names, text="", style="Card.Muted.TLabel", wraplength=440, justify="left")
             detail.pack(anchor="w", pady=(2, 0))
-            state = ttk.Label(card, text="Checking...", style="Card.Sub.TLabel", width=-20)
+            state = ttk.Label(card, text="Checking...", style="Badge.Off.TLabel")
             state.grid(row=row, column=2, sticky="nw", padx=GAP_M)
             actions = ttk.Frame(card, style="Card.TFrame")
             actions.grid(row=row, column=3, sticky="ne", padx=(0, GAP_S))
@@ -1437,7 +1438,7 @@ class TrayApp:
                 level, text, _role = features.read_aloud_row(self.profile, self.dictation_health,
                                                              self.feature_status.get("read_aloud"))
                 dot.configure(fg=t[{"off": "muted"}.get(level, level)])
-                state.configure(text=text, style="Warn.TLabel" if level in ("warn", "bad") else "Card.Sub.TLabel")
+                state.configure(text=text, style=BADGE.get(level, BADGE["off"]))
                 w["role"].configure(text=self._role(svc))
                 toggle.grid_remove()   # read aloud starts and stops with voice typing
                 continue
@@ -1453,29 +1454,30 @@ class TrayApp:
             if pending:
                 dot.configure(fg=t["warn"])
                 verb = "Starting" if pending[0] == "start" else "Stopping"
-                state.configure(text=verb + waited(time.monotonic() - pending[1]), style="Warn.TLabel")
+                state.configure(text=verb + waited(time.monotonic() - pending[1]), style=BADGE["warn"])
             elif healthy:
                 dot.configure(fg=t["good"])
-                state.configure(text=f"Running{f'  ·  pid {pid}' if pid else ''}", style="Card.Sub.TLabel")
+                state.configure(text="Running", style=BADGE["ok"])
             elif row.get("state") == "starting":  # the process is alive but does not answer yet
                 created = self._created(pid)
                 dot.configure(fg=t["warn"])
-                state.configure(text="Starting" + waited(created and time.time() - created), style="Warn.TLabel")
+                state.configure(text="Starting" + waited(created and time.time() - created), style=BADGE["warn"])
             elif installed is False:  # its feature was not installed: Start would only fail
                 dot.configure(fg=t["warn"] if enabled else t["muted"])
-                state.configure(text="Not installed", style="Warn.TLabel" if enabled else "Card.Sub.TLabel")
+                state.configure(text="Not installed", style=BADGE["warn" if enabled else "off"])
             elif svc == "ollama":
                 dot.configure(fg=t["bad"])
-                state.configure(text="Not running", style="Card.Sub.TLabel")
+                state.configure(text="Not running", style=BADGE["bad"])
             elif enabled:
                 dot.configure(fg=t["bad"])
-                state.configure(text="Stopped", style="Card.Sub.TLabel")
+                state.configure(text="Stopped", style=BADGE["bad"])
             elif svc in features.NOT_INSTALLABLE:
                 dot.configure(fg=t["muted"])
-                state.configure(text="Not available yet", style="Card.Sub.TLabel")
+                state.configure(text="Not available yet", style=BADGE["off"])
             else:
                 dot.configure(fg=t["muted"])
-                state.configure(text="Off in settings", style="Card.Sub.TLabel")
+                state.configure(text="Off in settings", style=BADGE["off"])
+            w["role"].configure(text=self._role(svc) + (f"  ·  pid {pid}" if healthy and pid and not pending else ""))
             if svc == "ollama":
                 # The Ollama app runs it, not the stack: Start only brings it back when it is down.
                 if pending or not healthy:
@@ -1595,10 +1597,9 @@ class TrayApp:
         threading.Thread(target=run, daemon=True, name="start-ollama").start()
 
     def _level_look(self, level: str) -> tuple[str, str]:
-        """(dot colour, state label style) for a status level: ok, warn, bad or off."""
+        """(dot colour, state badge style) for a status level: ok, warn, bad or off."""
         t = self.t
-        return ({"ok": t["good"], "warn": t["warn"], "bad": t["bad"]}.get(level, t["muted"]),
-                {"warn": "Warn.TLabel", "bad": "Bad.TLabel"}.get(level, "Card.Sub.TLabel"))
+        return ({"ok": t["good"], "warn": t["warn"], "bad": t["bad"]}.get(level, t["muted"]), BADGE.get(level, BADGE["off"]))
 
     # ---------- Features: install, repair, remove ----------
     def _setup_running(self) -> bool:
@@ -1676,11 +1677,11 @@ class TrayApp:
             if busy:
                 step = self._setup_step()
                 w["dot"].configure(fg=t["warn"])
-                w["state"].configure(text=f"{busy}...", style="Warn.TLabel")
+                w["state"].configure(text=f"{busy}...", style=BADGE["warn"])
                 w["detail"].configure(text=(step or {}).get("detail") or "Waiting for the setup worker...")
             elif fid == "openclaw" and self.openclaw_busy:
                 w["dot"].configure(fg=t["warn"])
-                w["state"].configure(text="Setting up...", style="Warn.TLabel")
+                w["state"].configure(text="Setting up...", style=BADGE["warn"])
             elif s:
                 fg, style = self._level_look(s.level)
                 w["dot"].configure(fg=fg)
@@ -2844,7 +2845,8 @@ class TrayApp:
             return row + 2
         if s.kind == "bool":
             var: tk.Variable = tk.BooleanVar()
-            widget = ttk.Checkbutton(parent, variable=var, text="On", command=self._settings_dirty)
+            widget = ttk.Checkbutton(parent, variable=var, text="Off", style="Switch.TCheckbutton", command=self._settings_dirty)
+            var.trace_add("write", lambda *_a, v=var, b=widget: b.configure(text="On" if v.get() else "Off"))
         elif s.kind == "search":
             # Too many values for a drop-down (100 languages): a button that opens the search picker.
             var = tk.StringVar()
