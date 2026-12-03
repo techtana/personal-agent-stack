@@ -132,7 +132,7 @@ class Installer:
         self.footer.pack(side="bottom", fill="x")
         bg = ttk.Style(self.root).lookup("TFrame", "background") or self.root.cget("background")
         canvas = self.canvas = tk.Canvas(self.body, highlightthickness=0, borderwidth=0, background=bg)
-        bar = ttk.Scrollbar(self.body, orient="vertical", command=canvas.yview)
+        bar = ttk.Scrollbar(self.body, orient="vertical", command=canvas.yview, style="Page.Vertical.TScrollbar")
         inner = ttk.Frame(canvas, padding=(16, 16, 16, 0))
         inner.columnconfigure(0, weight=1)
         item = canvas.create_window(0, 0, window=inner, anchor="nw")
@@ -167,11 +167,9 @@ class Installer:
         return widget is not None and bool(widget.winfo_exists())
 
     def _card(self, parent, title: str | None = None, pady=(0, 10), **grid):
-        """A card as the tray draws them: a 1 px border around the card surface. Returns the frame to fill."""
-        outer = self.tk.Frame(parent, bg=self.t["border"], padx=1, pady=1)
-        outer.grid(sticky="nsew", pady=pady, **grid)
-        inner = self.ttk.Frame(outer, style="Card.TFrame", padding=(GAP_L, GAP_M))
-        inner.pack(fill="both", expand=True)
+        """A card as the tray draws them: rounded, with a 1 px outline (stacklib/theme.py). Returns the frame to fill."""
+        inner = self.ttk.Frame(parent, style="CardBox.TFrame", padding=(GAP_L, GAP_M))
+        inner.grid(sticky="nsew", pady=pady, **grid)
         inner.columnconfigure(0, weight=1)
         if title:
             self.ttk.Label(inner, text=title, style="Card.Title.TLabel").grid(sticky="w", pady=(0, GAP_S // 2))
@@ -1120,7 +1118,7 @@ class Installer:
         self.bar_text.grid(sticky="w")
         f.rowconfigure(4, weight=1)
         logcard = self._card(f, pady=(0, 0))
-        logcard.master.grid_configure(row=4, sticky="nsew")
+        logcard.grid_configure(row=4, sticky="nsew")
         logcard.rowconfigure(1, weight=1)
         head = ttk.Frame(logcard, style="Card.TFrame")
         head.grid(row=0, sticky="ew", pady=(0, GAP_S))

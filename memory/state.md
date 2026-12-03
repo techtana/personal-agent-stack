@@ -965,6 +965,18 @@ once across a session restart.
    real photo searched; thresholds tuned only on generated pictures; crops under ~25% of a flat generated picture do
    not verify as exact (they rank first under Same object); the Pipe's image path in Open WebUI 0.12.3 not checked in
    a browser; the tray's Photos tab and the installer's index card seen only in renders with stubbed services.
+44. Modern look for the tray and the installer (2026-12-02, branch claude/modern-ui). stacklib/theme.py now draws
+   rounded controls from anti-aliased pictures (stacklib/shapes.py, pure Python PNG, no Pillow): buttons, fields and
+   drop-downs with a chevron, cards (CardBox.TFrame), the header chip, tinted status badges (Badge.<State>.TLabel:
+   Running, Stopped, Starting, Not installed, by level), check boxes with a tick, on/off switches (Settings' on/off
+   rows, Start with the tray, Start at login), segmented choices, flat tabs with an accent underline, and slim
+   scrollbars. Titles use Segoe UI Semibold. The tray's service rows show the state as a badge and the pid on the line
+   under the name. Pictures take 0.2-0.3 s to make, once per window. Verified: unit tests (tests/test_theme.py;
+   953 passed in all); renders of every tray tab and the installer's pages in dark and light from this checkout with
+   services stubbed. Not verified: the live tray (it runs the installed app's code), 150 % scaling on screen, keyboard
+   focus rings looked at by eye (the states are mapped; not rendered), Linux and macOS.
+   After merging: rerun install.cmd from the main checkout, then restart the tray.
+
 15. Installer (2026-11-01, branch claude/interactive-installer-paths-77aabe): `install.cmd` / `stack.py install` asks for the models
    and Python tools folders, then runs setup in a detached worker (state in `.run/install/state.json`). That day drive D:
    (USB SSD) was not connected, so OLLAMA_MODELS=D:\ollama\models broke every pull. Verified with unit tests, a render
