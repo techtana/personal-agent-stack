@@ -976,6 +976,11 @@ once across a session restart.
    services stubbed. Not verified: the live tray (it runs the installed app's code), 150 % scaling on screen, keyboard
    focus rings looked at by eye (the states are mapped; not rendered), Linux and macOS.
    After merging: rerun install.cmd from the main checkout, then restart the tray.
+   2026-12-02 (branch claude/installer-progress-scroll): the owner found the installer's progress page could not
+   scroll; on the 1080-pixel screen the step details pushed the log and Close below the edge. The step list now
+   scrolls in a box capped to what the screen leaves (wheel over the steps; the log keeps its own wheel). Verified:
+   unit tests (955 passed, one new), renders at 700, 1080 and 1440 pixels and a maximized 1080 window. Not
+   verified: the live installer (rerun install.cmd after merging).
 
 15. Installer (2026-11-01, branch claude/interactive-installer-paths-77aabe): `install.cmd` / `stack.py install` asks for the models
    and Python tools folders, then runs setup in a detached worker (state in `.run/install/state.json`). That day drive D:

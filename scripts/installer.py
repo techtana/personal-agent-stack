@@ -157,8 +157,61 @@ class Installer:
         self.root.bind_all("<MouseWheel>", self._wheel)
         return inner
 
+    def _steps_box(self, card):
+        """The progress page's step list in a box that scrolls once it is taller than its share of the screen: the
+        details wrap to several lines each, and without it the log and the Close button went below a 1080-pixel
+        screen's edge with no way to reach them. Returns the frame to fill; the wheel scrolls it (see _wheel)."""
+        tk, ttk = self.tk, self.ttk
+        box = ttk.Frame(card, style="Card.TFrame")
+        box.grid(row=0, sticky="nsew")
+        box.columnconfigure(0, weight=1)
+        box.rowconfigure(0, weight=1)
+        canvas = self.canvas = tk.Canvas(box, highlightthickness=0, borderwidth=0, background=self.t["card"], height=1)
+        bar = ttk.Scrollbar(box, orient="vertical", command=canvas.yview)
+        inner = ttk.Frame(canvas, style="Card.TFrame")
+        item = canvas.create_window(0, 0, window=inner, anchor="nw")
+        room = {"cap": None}
+
+        def measure():
+            # Room for the steps: what the screen leaves after the rest of the page (heading, progress line, log,
+            # buttons) and the title bar and taskbar (140, as the question pages allow), never under 150 pixels.
+            # Measured once, with the box at 1 pixel and the page laid out; measuring on every resize read the page
+            # height with the box's old height in it, and the box then flipped between two heights forever.
+            if not canvas.winfo_exists():
+                return
+            canvas.configure(height=1)
+            self.root.update_idletasks()
+            others = self.body.winfo_reqheight() - canvas.winfo_reqheight()
+            room["cap"] = max(150, self.root.winfo_screenheight() - others - 140)
+            fit()
+
+        def fit(_e=None):
+            if room["cap"] is None or not canvas.winfo_exists():
+                return
+            canvas.configure(scrollregion=(0, 0, inner.winfo_reqwidth(), inner.winfo_reqheight()),
+                             width=inner.winfo_reqwidth(), height=min(inner.winfo_reqheight(), room["cap"]))
+
+        def yset(first, last):   # the scrollbar only while the steps are longer than the box
+            if float(first) <= 0 and float(last) >= 1:
+                bar.grid_remove()
+            else:
+                bar.grid()
+            bar.set(first, last)
+
+        inner.bind("<Configure>", fit)
+        canvas.bind("<Configure>", lambda e: canvas.itemconfigure(item, width=e.width))
+        canvas.configure(yscrollcommand=yset)
+        canvas.grid(row=0, column=0, sticky="nsew")
+        bar.grid(row=0, column=1, sticky="ns", padx=(GAP_S, 0))
+        bar.grid_remove()
+        self.root.bind_all("<MouseWheel>", self._wheel)
+        self.root.after_idle(measure)   # once the rows are in, even before the window shows (no <Configure> until then)
+        return inner
+
     def _wheel(self, e):
         canvas = self.canvas
+        if getattr(e.widget, "winfo_class", lambda: "")() == "Text":
+            return   # the progress page's log scrolls itself
         if canvas is not None and canvas.winfo_exists() and e.delta:
             canvas.yview_scroll(-round(e.delta / 120) or (-1 if e.delta > 0 else 1), "units")
 
@@ -1094,8 +1147,9 @@ class Installer:
             f, 3, install.summary({"status": "running"}),
             "You can close this window; setup keeps running. Open the installer again to see where it is.")
         card = self._card(f)
-        steps = ttk.Frame(card, style="Card.TFrame")
-        steps.grid(sticky="ew")
+        card.rowconfigure(0, weight=1)
+        f.rowconfigure(int(card.grid_info()["row"]), weight=1)
+        steps = self._steps_box(card)
         steps.columnconfigure(2, weight=1)
         self.step_rows = {}
         self.step_started: dict[str, float] = {}   # when this window first saw each step running (for its elapsed time)
