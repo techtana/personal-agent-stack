@@ -7,9 +7,45 @@ elsewhere link there. Architecture decision records (ADR format) live in [../dec
 "Pending" marks a decision made in an open pull request that is not on `main` yet. When the pull request merges, the
 entry stays and gets a "Done <date>" note.
 
+## 2026-12-02
+
+- **Done 2026-12-03 (PR #72): the tray and the installer get a rounded, modern look drawn from pictures made in pure
+  Python.** Rounded buttons, fields, drop-downs, cards, tinted status badges, on/off switches, flat tabs and slim
+  scrollbars come from small PNGs that `scripts/stacklib/shapes.py` writes without Pillow, stretched by ttk image
+  elements (`scripts/stacklib/theme.py`). Why: the owner asked for a modern look, and the stack keeps no extra
+  compiled packages for Smart App Control to judge. Constraints found on the way: Tk 9.0.4 on Windows reads the screen
+  back for every picture with partial alpha, so stretched pictures are clear or opaque with a wide middle; progress
+  bars keep clam's own drawing, because an image bar looped forever. Rejected: Pillow for the shapes, a web view for
+  the windows. Source: `memory/state.md` item 44, [knowledge/tk-desktop-ui.md](../knowledge/tk-desktop-ui.md).
+- **Done 2026-12-03 (PR #73): the installer's progress page scrolls its step list.** The box is sized once, after the
+  layout settles, against the height the screen leaves. Why: on a 1080-pixel screen the log and Close fell below the
+  edge; a first version that measured on every resize flipped between two heights forever. Source: PR #73,
+  `memory/lessons.md` 2026-12-02.
+- **Done 2026-12-02 (PR #70): keyboard and selection fixes from a `/ux-rules` review.** Enter presses the focused
+  button (before, Enter on Back or Cancel ran Next or Install); selected rows use the accent fill; tabbing scrolls a
+  hidden control into view; Open links are greyed while their service is down. Source: PR #70, `memory/state.md`
+  item 13.
+- **Done 2026-12-02 (PR #71): photo search falls back to the saved HF_HOME when the profile names none.** Why: its
+  trimmed environment dropped HF_HOME, and the self-test reported cached models as missing. Source: PR #71.
+
+## 2026-11-26
+
+- **Pending (PR #68): the 12 GB GPU / 32 GB RAM class defaults to the dense qwen3.5:9b as primary.** The class used to
+  default to the 35B mixture-of-experts model with `use_mmap`. Why: on the reference machine the 9B decodes about twice
+  as fast (about 52 against 25 tokens per second), loads in about a third of the time and leaves about 17 GB of RAM
+  free instead of about 1 GB. The 35B stays an opt-in in the installer and Settings. Source: PR #68 and its ADR on that
+  branch; measurements in `memory/state.md` (Benchmarks).
+
+## 2026-11-18
+
+- **Done 2026-11-19 (PR #67): the owner chooses which modules the tray starts at launch.** A **Start with the tray**
+  switch under each managed service writes `autostart:` in the machine profile at once and takes effect at the next
+  start. All are on by default; an unticked module still counts as down in the tray icon. Local models have no switch,
+  because the Ollama app starts them. Source: `memory/state.md` item 42 (autostart).
+
 ## 2026-11-09
 
-- **Pending: speech models beside Whisper for voice typing: NVIDIA Parakeet TDT 0.6B v3 and NVIDIA Canary-Qwen 2.5B.**
+- **Done 2026-11-19 (PR #66): speech models beside Whisper for voice typing: NVIDIA Parakeet TDT 0.6B v3 and NVIDIA Canary-Qwen 2.5B.**
   Asked for by the owner, with Whisper large-v3 (offered already) and SenseVoice Small.
   - SenseVoice Small is left out, at the owner's word when asked: its code is MIT, but its weights use the FunASR Model
     Open Source License 1.1, a custom licence (its terms can change, and it ends on "denigration"), which D-M3 (open
@@ -31,7 +67,7 @@ entry stays and gets a "Done <date>" note.
     3 s per 15 s of speech) gives way to `dictation.cpu_model` there, as Whisper large does; whole files (Open WebUI's
     microphone) are cut at their quietest moments into pieces of at most 25 s. Settings in the tray installs a missing
     engine through the setup worker's voice typing step rather than in the running app.
-- **Pending: the installer checks this PC and recommends models and features.** Asked for by the owner: the drive speed
+- **Done 2026-11-19 (PR #66): the installer checks this PC and recommends models and features.** Asked for by the owner: the drive speed
   check became a check of the whole PC whose purpose is the recommendations (`stacklib/syscheck.py`).
   - It runs when the installer's first page opens, because recommendations made during setup (where the drive check
     ran) come after the choice. The drive test runs there too, announced on the card; a report younger than two hours
@@ -47,7 +83,7 @@ entry stays and gets a "Done <date>" note.
   - Turned down: a CPU speed test (the project environment has no numpy, and a hash or zlib score would misjudge the
     vector work the models do; the check reads cores and AVX2 instead); a separate verdict column with words (the
     table outgrew a 1024-pixel screen; a mark column, with the words in the detail box, fits).
-- **Pending: Claude Code reaches the stack with keys of its own, behind a tray switch; one port per service, not a
+- **Done 2026-11-10 (PR #65): Claude Code reaches the stack with keys of its own, behind a tray switch; one port per service, not a
   second "Claude port".** Asked for by the owner: the stack runs every service and Claude only connects, and its use
   should be switchable from the tray. Claude Code used the stack's own keys (the gateway's master key in profile B and
   in `.claude/settings.local.json`, and the orchestrator's bearer), so it could not be shut out without shutting out
@@ -97,7 +133,7 @@ entry stays and gets a "Done <date>" note.
     upstream's misaki-en for English words (spaCy and a pinned en_core_web_sm); tltk with its full dependencies (no
     scikit-learn wheels for Python 3.14); tltk's standalone tltk/th2ipa.py (a stale 1.3.8 copy that looks for data
     files 1.11 no longer ships).
-- **Pending: Mandarin Chinese for read aloud through Kokoro v1.1-zh, an optional voice set.** The "next" of the Piper
+- **Done 2026-11-09 (PR #63): Mandarin Chinese for read aloud through Kokoro v1.1-zh, an optional voice set.** The "next" of the Piper
   entry below: Mandarin's cleanest model, offered like the Piper voices (read_aloud.packs `kokoro-zh`; Download and
   Remove in the installer's More voices and on the tray's Features card).
   - Model: onnx-community's ONNX export of hexgrad/Kokoro-82M-v1.1-zh (Apache-2.0), revision pinned with both weights'
@@ -122,7 +158,7 @@ entry stays and gets a "Done <date>" note.
     kana character as three (kana two) letters, and pieces are measured the same way and cut at CJK commas.
   - Turned down: Kokoro v1.0's eight Chinese voices (an earlier IPA front-end; v1.1-zh was trained for Mandarin with
     100 speakers), Piper's Chinese voice (non-commercial data), GPU-only models such as CosyVoice3 (about 5 GB).
-- **Pending: read aloud in more languages with Piper voices, marked.** Asked by the owner: installation options for
+- **Done 2026-11-08 (PR #62): read aloud in more languages with Piper voices, marked.** Asked by the owner: installation options for
   the best models for key languages Kokoro does not cover. Research (licences of weights and training data, checked
   at the source) found no clean CPU model for Cantonese, Korean or Indonesian, Kokoro-based options for Mandarin,
   Japanese, Thai and Arabic that each need their own text front-end, and Piper voices for German, Russian,
@@ -135,7 +171,7 @@ entry stays and gets a "Done <date>" note.
     clear licence, and voices trained on non-commercial data.
   - Next, each as its own change: Mandarin through Kokoro v1.1-zh and misaki[zh]; Thai, Arabic, Japanese after their
     front-ends are tested here.
-- **Pending: the stack keeps no ties to closed-source apps; recordings for Claude Desktop are retired.** Asked by the
+- **Done 2026-11-08 (PR #62): the stack keeps no ties to closed-source apps; recordings for Claude Desktop are retired.** Asked by the
   owner on seeing the tray: "this app should not have any dependency with non-open source software like claude".
   - The recordings feature (a Whisper MCP server registered in Claude Desktop's config, 2026-11-05) served only
     Claude Desktop. The installer no longer offers or sets it up, setup no longer re-registers it when the app moves,
@@ -147,7 +183,7 @@ entry stays and gets a "Done <date>" note.
     skill), which is not part of the installed app; asking the owner about it is an open item.
   - Rejected: deleting the feature's code at once, which would have left the owner's current install (2.4 GB and the
     config entry) with no way to take it off from the app.
-- **Pending: the installer's catalog, install and remove from the tray and the installer, the tray reworked.** Asked
+- **Done 2026-11-08 (PR #62): the installer's catalog, install and remove from the tray and the installer, the tray reworked.** Asked
   by the owner: versions, URLs, model lists and defaults as config; install and uninstall features and models from
   the installer or the tray's Features card; services named by module, two action columns, one row per model
   process; a Storage card; Settings in cards. Details: memory/state.md open item 37.
@@ -158,7 +194,7 @@ entry stays and gets a "Done <date>" note.
     progress. It plans and checks every folder before it changes anything, turns the feature off through Settings'
     code, deletes the program folder last, and keeps what the owner made. Rejected: removing from a tray thread (a
     tray restart would cut it off halfway).
-- **Pending: read selected text aloud, an optional part of the voice typing app.** Asked by the owner: the same
+- **Done 2026-11-08 (PR #57; its last commits in PR #59): read selected text aloud, an optional part of the voice typing app.** Asked by the owner: the same
   manner, settings and interface as voice typing and refine; buttons pencil, mic, speaker from left to right; a
   separate optional choice in the installer, handled gracefully when missing.
   - Voices: Kokoro-82M (Apache-2.0) as ONNX on the CPU through voice typing's onnxruntime, with espeak-ng phonemes
@@ -172,7 +208,56 @@ entry stays and gets a "Done <date>" note.
 
 ## 2026-11-07
 
-- **Pending: private photo search, for Open WebUI only.** The owner wants to find photos on local drives by words and
+- **Done 2026-11-08 (PR #61): Open WebUI blocks unsafe sites; the Claude side is reported, not enforced.** Open WebUI is
+  the stack's one web reader, so the stack fills both of its filters (page fetches and search results) from
+  `policy/web-filter.yaml` and the profile's `web_filter:` section: request catchers and tunnels, data brokers, and the
+  daily Phishing Army list. The search filter is capped at 25,000 sites, because Open WebUI compares every result with
+  every entry (0.83 s per search at 25,000, 4 s at 124,000). Claude's web search runs on Anthropic's servers, so the
+  audit only reports missing WebFetch deny rules and protective DNS (rule 9). Rejected: URLhaus (its hostfile answers
+  410 Gone), Hagezi TIF on by default (too large). Source: `memory/state.md` item 38,
+  [knowledge/blocked-sites.md](../knowledge/blocked-sites.md).
+- **Done 2026-11-08 (PR #60): the installer uses the tray's look.** One theme module (`stacklib/theme.py`) for both
+  windows, three named steps, one primary button per page. Source: `memory/state.md` item 37.
+- **Done 2026-11-08 (PR #59): read aloud runs on the GPU when there is one, makes pieces ahead in parallel, and
+  replays from memory.** onnxruntime-gpu with Ollama's CUDA 13 runtime; DirectML was rejected (it failed on Kokoro's
+  ConvTranspose layers). Sentence-sized pieces, the voices' own silence trimmed, then configured pauses. Source:
+  `memory/state.md` item 36, [knowledge/text-to-speech.md](../knowledge/text-to-speech.md).
+- **Done 2026-11-08 (PR #58): refine no longer puts text on the clipboard by itself.** A **Copy** button on the result
+  bubble; `refine.auto_copy` off by default. Why: the owner's clipboard is theirs. Source: `memory/state.md` item 27.
+- **Done 2026-11-08 (PR #56, PR #51): voice typing and refine histories are kept for 30 minutes only**
+  (`dictation.keep_minutes`, `refine.keep_minutes`), then deleted from disk. Why: the owner asked that what they say
+  and rewrite is kept only briefly. Source: `memory/state.md` items 27 and 35.
+- **Done 2026-11-08 (PR #55): the models folder follows the Ollama app's own Model location.** The app's setting wins
+  over OLLAMA_MODELS, so the stack reads it, offers it first, and asks the running Ollama what it has. Source:
+  `memory/state.md` item 34, `memory/lessons.md` 2026-11-08.
+- **Done 2026-11-08 (PR #54): the tray's GPU card lists every model on the card**, not only Ollama's (voice typing's
+  Whisper and ComfyUI too). Source: `memory/state.md` item 33.
+- **Done 2026-11-08 (PR #53): a second refine hotkey opens every style in a menu at the text caret**
+  (Ctrl+Alt+Shift+R). Source: PR #53, `memory/state.md` item 27.
+- **Not on `main`: a Logseq plugin refines a block from its right-click menu** (PR #50), through voice typing's
+  `/plugin/*` routes with a key of its own (`REFINE_BEARER`), because Logseq's requests carry no Origin header. PR #50
+  was stacked on PR #44 and merged into PR #44's branch on 2026-11-08 after PR #44 itself had merged, so its work
+  (`integrations/logseq-refine`, `dictation/pluginapi.py`) is only on that branch (found 2026-12-05). Source: PR #50.
+- **Done 2026-11-08 (PR #49): the stack installs as its own app apart from the source checkout**
+  (`%LOCALAPPDATA%\Programs\AgentStack`). Why: every path came from the folder the code ran from, so logs, secrets,
+  traces and shortcuts lived in and pointed at the checkout. Data is brought over once; Open WebUI's stored file paths
+  are rewritten. Source: `memory/state.md` item 32.
+- **Done 2026-11-08 (PR #45): voice typing's cleanup prompt is a setting** (`dictation.cleanup_prompt`; empty means the
+  built-in text). The reply format and checks stay in code. Source: `memory/state.md` item 23.
+- **Done 2026-11-08 (PR #43): every process the stack starts runs as `PAS-<Name>.exe`.** Why: Task Manager showed a
+  row of identical "Python" processes. Under Smart App Control only the file name can change; an icon or description
+  would unsign the copy. Source: `memory/state.md` item 29.
+- **Done 2026-11-08 (PR #41): Open WebUI's microphone uses voice typing's Whisper** through an OpenAI-compatible
+  endpoint with its own key (`DICTATION_BEARER`), not the gateway's master key. Why: one Whisper on the GPU instead of
+  two, and Open WebUI's seeded settings would otherwise have sent recordings to OpenAI. Source: `memory/state.md`
+  item 26.
+- **Done 2026-11-08 (PR #39): the tray's Usage tab counts every model the stack runs**, not only gateway traffic:
+  programs that call a model outside the gateway write a usage record, and a coverage test fails on a new uncounted
+  path (AGENTS.md rule 11). Source: `memory/state.md` item 25.
+- **Done 2026-11-08 (PR #44): refine selected text in any app** with the local model, from a pencil button or
+  Ctrl+Alt+R; the reply is checked and pasted only over the same selection. Details and rejected options:
+  [plans/2026-11-07-refine-selection.md](plans/2026-11-07-refine-selection.md).
+- **Done 2026-12-02 (PR #69): private photo search, for Open WebUI only.** The owner wants to find photos on local drives by words and
   by photo (a cropped copy, and the same object in another scene); videos later. Decisions P1-P6, settled with the
   owner: the owner picks the folders in the tray, and the list stays in the private index folder, not in the machine
   profile (which sits in the stack's folder, where agent sessions work); the private index lives in a folder the owner
@@ -191,7 +276,7 @@ entry stays and gets a "Done <date>" note.
     runs as PAS-PhotoSearch.exe and records each indexing batch and search for the Usage tab (counts and times only).
     The SigLIP text tower now loads in bfloat16 on the CPU (2.9 GB of RAM after a word search instead of 4.4 GB).
   - Plan: [plans/2026-11-07-photo-search.md](plans/2026-11-07-photo-search.md).
-- **Pending: the installer asks which features to install, shows what each takes on this PC, and the tray shows what
+- **Done 2026-11-08 (PR #47): the installer asks which features to install, shows what each takes on this PC, and the tray shows what
   is installed.** Asked by the owner: choose the features, with the required ones fixed; see each one's CPU and GPU
   load while choosing; see in the tray what is installed and linked to the stack; run the installer again for more.
   - One catalog, `stacklib/features.py`, for the installer's first page, the tray's Features card and
@@ -211,7 +296,7 @@ entry stays and gets a "Done <date>" note.
     installed features; benchmarking each feature during setup (minutes of downloads and GPU work before anything is
     chosen).
 
-- **Pending: machine profiles are local, and the repository names no person or computer.** Asked by the owner after
+- **Done 2026-11-08 (PR #37): machine profiles are local, and the repository names no person or computer.** Asked by the owner after
   finding the computer name in the repository: values like that are set during install and never committed, on any
   branch. `machines/<HOST>.yaml` is ignored by git and written by the installer; a linked worktree reads the main
   checkout's profile; docs say "the reference machine", "the owner" and `<owner>`; the generated LiteLLM header drops
@@ -220,7 +305,7 @@ entry stays and gets a "Done <date>" note.
   (the next machine's `doctor --write-profile` would publish its name again), a per-user config folder outside the
   repository (bigger change; every doc names `machines/<HOST>.yaml`), and a denylist of names inside the repository
   (it would publish them). Not covered: git history and GitHub's pull request pages.
-- **Pending: a weekly security and confidentiality audit of the Claude setup (`/claude-security-audit`).** Asked by
+- **Done 2026-11-08 (PR #38): a weekly security and confidentiality audit of the Claude setup (`/claude-security-audit`).** Asked by
   the owner: regularly look for vulnerabilities and for new Claude settings that improve confidentiality and safety,
   and always replace the owner's identity with placeholders where it is written down. The skill reports on settings
   and never changes them: the owner's settings deny Claude edits, and AGENTS.md rule 9 warns against add-ons that
@@ -237,7 +322,7 @@ entry stays and gets a "Done <date>" note.
     - treating the computer name as identity to replace, since machine profiles are named after it (it is reported). Superseded by
       2026-11-07 (the entry above): machine profiles are local, and the repository names no computer.
 
-- **Pending: voice typing in every app, as the stack service `dictation`.** Asked by the owner: Whisper on this machine
+- **Done 2026-11-08 (PR #31): voice typing in every app, as the stack service `dictation`.** Asked by the owner: Whisper on this machine
   instead of typing into text fields, documents and Logseq, with a button, a hotkey, a stop after quiet, and text as
   you speak or cleaned up after you finish. A Windows desktop app (floating mic button, Ctrl+Alt+D) rather than a
   browser extension, which cannot reach Logseq desktop or Word. faster-whisper large-v3-turbo on the GPU in its own
@@ -249,7 +334,7 @@ entry stays and gets a "Done <date>" note.
 
 ## 2026-11-01
 
-- **Pending: the installer checks drive speed, sets up the Hugging Face cache and installs OpenClaw.** Asked by the
+- **Done 2026-11-02 (PR #22): the installer checks drive speed, sets up the Hugging Face cache and installs OpenClaw.** Asked by the
   owner after `winsat` showed the models drive at 41 MB/s (USB 2.0 link) and 376 MB/s with the plug turned over.
   The speed check uses `winsat` only as administrator (without it, `winsat` prints nothing) and otherwise times an
   uncached 256 MB test file; it warns and suggests a drive but never moves files. `HF_HOME` goes to
@@ -257,7 +342,7 @@ entry stays and gets a "Done <date>" note.
   drive. OpenClaw installs with npm on the system drive and upgrades Node.js through winget when it is too old;
   onboarding stays a manual step. Rejected: running `winsat` through a UAC prompt from the background worker.
   Manual: [../manuals/choosing-drives.md](../manuals/choosing-drives.md).
-- **Pending: multimodal decisions D-M1 to D-M8, settled with the owner in Session 1.** Source: the plan, section 12;
+- **Done 2026-11-01 (PR #18): multimodal decisions D-M1 to D-M8, settled with the owner in Session 1.** Source: the plan, section 12;
   [plans/2026-11-01-multimodal-stack.md](plans/2026-11-01-multimodal-stack.md).
   - D-M3: **open licences only** (Apache-2.0, MIT and similar; SDXL's CreativeML OpenRAIL++-M allowed). Out: MMAudio,
     HunyuanVideo-Foley, LTX-2.x, FLUX.2 klein 9B. Rejected: personal use of non-commercial or custom-licence weights,
