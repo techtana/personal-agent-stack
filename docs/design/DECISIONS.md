@@ -234,10 +234,13 @@ entry stays and gets a "Done <date>" note.
   Whisper and ComfyUI too). Source: `memory/state.md` item 33.
 - **Done 2026-11-08 (PR #53): a second refine hotkey opens every style in a menu at the text caret**
   (Ctrl+Alt+Shift+R). Source: PR #53, `memory/state.md` item 27.
-- **Not on `main`: a Logseq plugin refines a block from its right-click menu** (PR #50), through voice typing's
-  `/plugin/*` routes with a key of its own (`REFINE_BEARER`), because Logseq's requests carry no Origin header. PR #50
-  was stacked on PR #44 and merged into PR #44's branch on 2026-11-08 after PR #44 itself had merged, so its work
-  (`integrations/logseq-refine`, `dictation/pluginapi.py`) is only on that branch (found 2026-12-05). Source: PR #50.
+- **Done 2026-12-05 (PR #50, brought to `main` in PR #75): a Logseq plugin refines a block from its right-click
+  menu**, through voice typing's `/plugin/*` routes with a key of its own (`REFINE_BEARER`), because Logseq's requests
+  carry no Origin header. PR #50 was stacked on PR #44 and merged into PR #44's branch on 2026-11-08 after PR #44 itself
+  had merged, so its work (`integrations/logseq-refine`, `dictation/pluginapi.py`) stayed on that branch until it was
+  found on 2026-12-05 and brought over. On `main` its tray row sits under Voice typing on the Features card, and the
+  refine log's `revertable_in_app` keeps plugin entries out of the pencil's Revert. Source: PR #50, PR #75,
+  `memory/state.md` item 45.
 - **Done 2026-11-08 (PR #49): the stack installs as its own app apart from the source checkout**
   (`%LOCALAPPDATA%\Programs\AgentStack`). Why: every path came from the folder the code ran from, so logs, secrets,
   traces and shortcuts lived in and pointed at the checkout. Data is brought over once; Open WebUI's stored file paths

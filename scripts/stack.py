@@ -35,6 +35,8 @@ Commands
                 (--show, --foreground, --status, --stop, --install-startup, --remove-startup)
   dictate       voice typing in any app: install | run | start | stop | status | toggle | show | hide | reload |
                 check | transcribe FILE.wav (the live pipeline on a recording, with the cleanup)
+  logseq-plugin build the Logseq refine plugin (integrations/logseq-refine), add REFINE_BEARER to .env and copy it to
+                the clipboard (--rebuild, --status)
   read-aloud    read selected text aloud (optional, in the voice typing app): install | off | voices |
                 speak "TEXT" [--voice V --speed S --out F.wav] | read | stop
   photos        private photo search for Open WebUI: install [--index FOLDER] | provision | status | index [--rebuild] |
@@ -835,6 +837,19 @@ def cmd_read_aloud(a):
     raise SystemExit(subprocess.run(argv, cwd=REPO, env=env).returncode)
 
 
+def cmd_logseq_plugin(a):
+    from stacklib import logseq_plugin
+
+    if a.status:
+        s = logseq_plugin.status()
+        (info if s.level in ("ok", "off") else warn)(f"Logseq refine plugin: {s.state}. {s.detail}")
+        return
+    try:
+        info(logseq_plugin.setup(info, rebuild=a.rebuild)[0])
+    except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
+        die(f"Logseq plugin setup failed: {e}")
+
+
 def cmd_whisper(a):
     """Recordings for Claude Desktop are no longer set up (the stack keeps no ties to closed-source apps); this only
     takes the server out of Claude Desktop's config. Remove on the tray's Features card also deletes its files."""
@@ -965,6 +980,8 @@ def main(argv=None):
     s.add_argument("--mode", choices=["polish", "live"]); s.add_argument("--language"); s.add_argument("--device", choices=["auto", "cuda", "cpu"])
     s.add_argument("--vocabulary"); s.add_argument("--model", help="a speech model for transcribe (dictation.model by default)")
     s.set_defaults(f=cmd_dictate)
+    s = sub.add_parser("logseq-plugin", help="build the Logseq refine plugin, add REFINE_BEARER to .env and copy it to the clipboard")
+    s.add_argument("--rebuild", action="store_true"); s.add_argument("--status", action="store_true"); s.set_defaults(f=cmd_logseq_plugin)
     s = sub.add_parser("read-aloud", help="read selected text aloud (optional, in the voice typing app): install, off, "
                                           "voices, speak TEXT, read, stop")
     s.add_argument("action", choices=["install", "off", "voices", "speak", "read", "stop"]); s.add_argument("text", nargs="?")

@@ -7,8 +7,9 @@ window with four tabs:
             Open / Hide / Show and Start or Stop, and a row per process for models that run in one of their own
             (Ollama's runners, the recordings server); the models loaded on the GPU; the features the installer
             offers, each with Install, Repair or Remove (run by the setup worker, stacklib/install.py and
-            uninstall.py) and, under Local models, Download or Remove per model; and Storage: every model, program
-            and data folder the stack keeps on disk, per drive
+            uninstall.py) and, under Local models, Download or Remove per model, under Voice typing the Logseq
+            refine plugin (Set up, Copy key); and Storage: every model, program and data folder the stack keeps on
+            disk, per drive
   Usage     every model the stack ran (gateway, Whisper, ComfyUI, direct Ollama calls): requests, tokens, audio,
             images, speed and cost per model, service or client, with a per-day chart
   Settings  models, context sizes, tracing and Ollama runtime options; Apply writes machines/<HOST>.yaml,
@@ -93,7 +94,7 @@ from stacklib import IS_WINDOWS, clients, media, ollama, photos, process_metrics
 from stacklib.icon import COLORS, make_icon  # noqa: E402
 from stacklib import settings as cfg  # noqa: E402
 from stacklib import comfy_usage, features, gpu_models, install, modules, startup, storage, uninstall  # noqa: E402
-from stacklib import claude_access, syscheck, usage, usage_log, webfilter  # noqa: E402
+from stacklib import claude_access, logseq_plugin, syscheck, usage, usage_log, webfilter  # noqa: E402
 from stacklib import theme  # noqa: E402
 from stacklib.theme import FONT, THEMES, dark_title_bar, system_theme  # noqa: E402,F401
 
@@ -269,6 +270,8 @@ class TrayApp:
         self.installer_note = ""  # what the last Add features click did, shown under the Features card
         self.openclaw_busy = False
         self.openclaw_result = ""  # why the last Use gateway click failed, shown until the next click
+        self.logseq_busy = False
+        self.logseq_result = ""  # what the last Set up or Copy key click did, shown until the next click
         self.dictation_button: bool | None = None  # floating mic button visible? None while voice typing is down
         self.refine_button: bool | None = None     # the refine (pencil) button next to it, the same way
         self.read_button: bool | None = None       # and the read aloud (speaker) button
@@ -278,6 +281,7 @@ class TrayApp:
         self.installed_packs: list[str] = []       # read aloud's Piper voices downloaded to this PC
         self.pack_widgets: list = []
         self.pack_shown: tuple = ()
+        self.logseq_widgets: dict = {}             # the Logseq refine plugin's row under Voice typing
         self.setup_state: dict = {}                # the setup worker's state (stacklib/install.py read_state)
         self.setup_seen: str | None = None         # the last finished run the tray handled (None until the first read)
         self.setup_watch = False                   # show the setup line: a run was seen while it worked
@@ -489,11 +493,16 @@ class TrayApp:
         threading.Thread(target=run, daemon=True, name="web-filter").start()
 
     def _check_clients(self) -> dict[str, clients.ClientStatus]:
-        """OpenClaw's config: whether the gateway is its only model endpoint (its Features row and Use gateway)."""
-        try:
-            return {"openclaw": clients.openclaw(self.profile["ports"]["litellm"])}
-        except Exception as e:  # noqa: BLE001 - a bad config file must not stop the poller
-            return {"openclaw": clients.ClientStatus("warn", "Not checked", str(e) or type(e).__name__)}
+        """OpenClaw's config: whether the gateway is its only model endpoint (its Features row and Use gateway); and
+        whether the Logseq refine plugin is built and loaded in Logseq (its row under Voice typing)."""
+        out = {}
+        for key, fn in (("openclaw", lambda: clients.openclaw(self.profile["ports"]["litellm"])),
+                        ("logseq", logseq_plugin.status)):
+            try:
+                out[key] = fn()
+            except Exception as e:  # noqa: BLE001 - a bad config file must not stop the poller
+                out[key] = clients.ClientStatus("warn", "Not checked", str(e) or type(e).__name__)
+        return out
 
     def _check_features(self) -> None:
         """What is installed, on and linked (stacklib/features.py), and what each feature takes with the models that
@@ -1709,6 +1718,7 @@ class TrayApp:
                 w["main"].grid_remove()
         self._render_models()
         self._render_packs()
+        self._render_logseq()
         self._render_setup()
         missing = [features.BY_ID[fid].short for fid in features.not_installed(status)]
         if not status:
@@ -1800,6 +1810,89 @@ class TrayApp:
                          f"has {storage.size_text(free)} free.")
             return
         self._start_setup("read_aloud", "Downloading", start(download=[key]))
+
+    def _render_logseq(self) -> None:
+        """The row under Voice typing: the Logseq refine plugin (integrations/logseq-refine), which refines a block
+        through voice typing's /plugin/ routes. Shown while voice typing is installed; Set up builds the plugin and
+        makes its key, Copy key puts the key on the clipboard again once it is built."""
+        w = self.feature_widgets.get("voice_typing")
+        if w is None:
+            return
+        s = self.feature_status.get("voice_typing")
+        show = bool(s and s.installed and not s.unknown)
+        card = self.features_card
+        if show and not self.logseq_widgets:
+            r, top = w["base"] + 2, GAP_S
+            names = ttk.Frame(card, style="Card.TFrame")
+            names.grid(row=r, column=1, sticky="nw", padx=(GAP_L, 0), pady=(top, 0))
+            ttk.Label(names, text="Logseq refine plugin", style="Card.TLabel").pack(anchor="w")
+            detail = ttk.Label(names, text="", style="Card.Muted.TLabel", wraplength=420, justify="left")
+            detail.pack(anchor="w")
+            state = ttk.Label(card, text="Checking...", style="Badge.Off.TLabel")
+            state.grid(row=r, column=2, sticky="nw", padx=GAP_M, pady=(top, 0))
+            btn = ttk.Button(card, text="Set up", width=BTN_B, command=self.logseq_action)
+            btn.grid(row=r, column=4, sticky="ne", pady=(top, 0))
+            self.logseq_widgets = {"names": names, "detail": detail, "state": state, "button": btn}
+        elif not show and self.logseq_widgets:
+            for key in ("names", "state", "button"):
+                self.logseq_widgets[key].destroy()
+            self.logseq_widgets = {}
+        if not self.logseq_widgets:
+            return
+        ls = self.client_status.get("logseq")
+        lw = self.logseq_widgets
+        if self.logseq_busy:
+            lw["state"].configure(text="Setting up...", style=BADGE["warn"])
+        elif ls:
+            lw["state"].configure(text=ls.state, style=self._level_look(ls.level)[1])
+            lw["detail"].configure(text=(self.logseq_result + "  " if self.logseq_result else "") + ls.detail)
+        lw["button"].configure(text="Copy key" if ls and ls.state in ("Built", "Loaded in Logseq") else "Set up",
+                               state="disabled" if self.logseq_busy or not ls else "normal")
+
+    def logseq_action(self) -> None:
+        """Set up: build the Logseq refine plugin (npm, in the background), add REFINE_BEARER to .env and copy it.
+        Copy key: put the key on the clipboard again, for the plugin's settings."""
+        if self.logseq_busy:
+            return
+        s = self.client_status.get("logseq")
+        if s and s.state in ("Built", "Loaded in Logseq"):
+            from stacklib.dictation import ensure_refine_key
+
+            copied = logseq_plugin.copy_to_clipboard(ensure_refine_key())
+            self._clear_key_later(copied)
+            self.logseq_result = ("Key copied for 60 s: paste it into the plugin's settings in Logseq." if copied
+                                  else "Could not reach the clipboard; the key is REFINE_BEARER in .env.")
+            self._render_logseq()
+            return
+        self.logseq_busy = True
+        self.logseq_result = ""
+        self._render_logseq()
+
+        def run() -> None:
+            try:
+                copied = logseq_plugin.setup(lambda m: print(f"[tray] logseq plugin: {m}"))[1]
+                self._clear_key_later(copied)
+                result = ("Built; the key is on the clipboard for 60 s." if copied
+                          else "Built; copy REFINE_BEARER from .env (the clipboard was not reachable).")
+            except Exception as e:  # noqa: BLE001 - shown on the row; the log has the trace
+                traceback.print_exc()
+                result = f"Set up failed: {e}"
+            status = self._check_clients()
+
+            def done() -> None:
+                self.logseq_busy = False
+                self.logseq_result = result
+                self.client_status = status
+                self._render_logseq()
+            self._on_ui(done)
+        threading.Thread(target=run, daemon=True, name="logseq-plugin-setup").start()
+
+    def _clear_key_later(self, copied: int) -> None:
+        """The refine key should not stay on the clipboard: empty it after a minute unless something else was copied."""
+        if copied:
+            timer = threading.Timer(logseq_plugin.CLEAR_AFTER_S, logseq_plugin.clear_clipboard_if, args=(copied,))
+            timer.daemon = True
+            timer.start()
 
     def _render_models(self) -> None:
         """The rows under Local models: every model in the catalog and any other Ollama has, with Download or Remove.

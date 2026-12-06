@@ -28,7 +28,7 @@ Haiku/Sonnet/Opus 5.5 through the gateway only when complexity, context size or 
 ```
 
 **How it works.** The diagram shows the model path only. The installed app also runs a tray window that owns the
-services, a voice typing app (dictation, refine selected text, read aloud), image generation through ComfyUI and a
+services, a voice typing app (dictation, refine selected text or a Logseq block, read aloud), image generation through ComfyUI and a
 private photo search, all built on Python, Ollama, LiteLLM and Open WebUI. For the whole picture (the parts and how
 they talk, one chat message traced end to end, where each kind of data lives, and where to start reading the code)
 read [docs/learn/how-personal-agent-stack-works.md](docs/learn/how-personal-agent-stack-works.md), or its illustrated
@@ -123,7 +123,7 @@ Then:
 | `policy/privacy.yaml` | private-first policy: deployment location, `external.enabled` (off; the build refuses `true` until the privacy gate exists) |
 | `agents/<id>.yaml` | one department: prompt, tools, Claude Code model alias, routing tiers, evals |
 | `agents/_common.md` | working agreements appended to every department prompt |
-| `.env` | `LITELLM_MASTER_KEY`, `ORCHESTRATOR_BEARER`, `WEBUI_SECRET_KEY`, Claude Code's own `LITELLM_CLAUDE_KEY` and `ORCHESTRATOR_CLAUDE_BEARER`, `ANTHROPIC_API_KEY` (unused until external models exist) |
+| `.env` | `LITELLM_MASTER_KEY`, `ORCHESTRATOR_BEARER`, `WEBUI_SECRET_KEY`, `DICTATION_BEARER`, `REFINE_BEARER`, Claude Code's own `LITELLM_CLAUDE_KEY` and `ORCHESTRATOR_CLAUDE_BEARER`, `ANTHROPIC_API_KEY` (unused until external models exist) |
 | `.claude/settings.json` | hooks (trace capture), permissions, gateway hint headers |
 | `.claude/settings.local.json` | per-machine: Claude Code's own keys (never the stack's), `autoMemoryDirectory` -> `memory/claude/` |
 
@@ -154,6 +154,7 @@ uv run scripts/stack.py dictate install|start|stop|status|check voice typing in 
 uv run scripts/stack.py dictate transcribe note.wav [--style concise] [--model m]   the voice typing pipeline on a recording
 uv run scripts/stack.py photos install|provision|status|index [--rebuild]|pause|resume|retry|selftest
                                                                private photo search for Open WebUI (no search command)
+uv run scripts/stack.py logseq-plugin [--rebuild | --status]  build the Logseq refine plugin and copy its key (integrations/logseq-refine)
 uv run scripts/stack.py why-routed [--last n] [--days n]
 uv run scripts/stack.py retro -- --days 7 [--reflect local-small|none] [--pr]
 uv run scripts/stack.py skills-sync [--dry-run]                 copy your own skills into skills/ (rules: skills/sync.yaml)
@@ -210,8 +211,6 @@ Tracker: this repository's GitHub issues.
 - The Claude Code hook log (`scripts/hooks/log_turn.py`, `traces/claude/`) keeps the first 200 characters of the last
   assistant message and the first 300 characters of each Bash command, although its docstring says no prompt or file
   contents are stored (found 2026-11-01).
-- The Logseq refine plugin (PR #50) is not on `main`: it was merged into PR #44's branch after PR #44 had merged
-  (found 2026-12-05). The user guide does not describe it.
 - The tray window declares no DPI awareness (the installer does), so its text may look soft at 150 % scaling; the new
   rounded look has not been checked on a scaled screen (2026-12-02).
 - Setup has no Stop: a 20-30 GB model download started from the installer or the tray cannot be cancelled (2026-12-01).
@@ -255,7 +254,8 @@ Running list. Add new items; don't rewrite old ones.
   the keyboard fixes; then restart the tray and check its look at 150 % scaling.
 - 2026-12-02: tray DPI awareness, a Stop for setup, sort arrows on Usage headings, and keeping edits after a failed
   Settings save (left from the `/ux-rules` review, `memory/state.md` item 13).
-- 2026-12-05: bring the Logseq refine plugin (PR #50) to `main`, or close it.
+- 2026-12-05: try the Logseq refine plugin in the owner's own Logseq (PR #75 brought it to `main`; so far it ran
+  only in a throwaway Logseq 2.0.2).
 
 ## Design decisions
 
