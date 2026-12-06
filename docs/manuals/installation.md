@@ -182,7 +182,9 @@ models folder (`model_store` and `ollama_env.OLLAMA_MODELS`) and the chosen feat
 `services.comfyui`, `services.dictation`, `observability.phoenix`, and `media.root` when needed) into
 `machines/<HOST>.yaml`, keeping your comments, then starts setup as a background process. You can close the window:
 setup keeps going, and opening the installer again (or `uv run scripts/stack.py install --status`) shows each step's
-progress. The log is `.run/install/install.log`.
+progress. The log is `.run/install/install.log`. On the progress page the list of steps scrolls in its own box when
+it is taller than the screen allows (the mouse wheel over the steps scrolls them; over the log it scrolls the log),
+so the log and the **Close** or **Open chat** button stay in view.
 
 Setup does the following, in this order:
 

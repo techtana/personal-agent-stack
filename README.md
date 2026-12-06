@@ -27,6 +27,14 @@ Haiku/Sonnet/Opus 5.5 through the gateway only when complexity, context size or 
  Orchestrator MCP :8765  delegate/get_job/record_lesson   ·   hooks → traces/claude/   ·   nightly retro → PR
 ```
 
+**How it works.** The diagram shows the model path only. The installed app also runs a tray window that owns the
+services, a voice typing app (dictation, refine selected text, read aloud), image generation through ComfyUI and a
+private photo search, all built on Python, Ollama, LiteLLM and Open WebUI. For the whole picture (the parts and how
+they talk, one chat message traced end to end, where each kind of data lives, and where to start reading the code)
+read [docs/learn/how-personal-agent-stack-works.md](docs/learn/how-personal-agent-stack-works.md), or its illustrated
+version [docs/learn/how-personal-agent-stack-works.html](docs/learn/how-personal-agent-stack-works.html) (open it in
+a browser from a clone; GitHub shows HTML as source).
+
 Design, decisions and measurements: [docs/ORCHESTRATOR-DESIGN.md](docs/ORCHESTRATOR-DESIGN.md).
 Private-first multi-user plans (cloud-led on confidential VMs, local-led), privacy gate and installation:
 [docs/plans/](docs/plans/README.md).
@@ -202,6 +210,11 @@ Tracker: this repository's GitHub issues.
 - The Claude Code hook log (`scripts/hooks/log_turn.py`, `traces/claude/`) keeps the first 200 characters of the last
   assistant message and the first 300 characters of each Bash command, although its docstring says no prompt or file
   contents are stored (found 2026-11-01).
+- The Logseq refine plugin (PR #50) is not on `main`: it was merged into PR #44's branch after PR #44 had merged
+  (found 2026-12-05). The user guide does not describe it.
+- The tray window declares no DPI awareness (the installer does), so its text may look soft at 150 % scaling; the new
+  rounded look has not been checked on a scaled screen (2026-12-02).
+- Setup has no Stop: a 20-30 GB model download started from the installer or the tray cannot be cancelled (2026-12-01).
 
 ## Path forward
 
@@ -236,6 +249,13 @@ Running list. Add new items; don't rewrite old ones.
   name, the database or a personal email address; GitHub keeps pull request pages until GitHub Support purges them.
 - 2026-11-07: private photo search for Open WebUI built ([plan](docs/design/plans/2026-11-07-photo-search.md)). Next: the
   owner's first index and searches, threshold tuning, then video keyframes.
+- 2026-11-19: choose per module whether the tray starts it (**Start with the tray**). Done 2026-11-19 (PR #67).
+- 2026-11-26: make the dense 9B the default primary for the 12 GB / 32 GB class (PR #68, open).
+- 2026-12-02: rerun `install.cmd` from the main checkout so the installed app gets photo search, the modern look and
+  the keyboard fixes; then restart the tray and check its look at 150 % scaling.
+- 2026-12-02: tray DPI awareness, a Stop for setup, sort arrows on Usage headings, and keeping edits after a failed
+  Settings save (left from the `/ux-rules` review, `memory/state.md` item 13).
+- 2026-12-05: bring the Logseq refine plugin (PR #50) to `main`, or close it.
 
 ## Design decisions
 
@@ -277,13 +297,25 @@ are indexed in [docs/design/](docs/design/README.md).
 - 2026-11-07: Machine profiles are local: the installer writes `machines/<HOST>.yaml` and git ignores it, because the
   repository is public and the profile names the computer. Docs say "the reference machine" and "the owner"; a test
   fails when this machine's own names reach a tracked file.
+- 2026-11-08: Install the stack as its own app in `%LOCALAPPDATA%\Programs\AgentStack`, apart from the checkout,
+  because every path used to point back at the repository.
+- 2026-11-08: The stack keeps no ties to closed-source apps; recordings for Claude Desktop were retired.
+- 2026-11-08: Open WebUI, the stack's one web reader, blocks request catchers, data brokers and phishing sites; the
+  Claude side is only reported, because Claude's web search runs on Anthropic's servers.
+- 2026-11-10: Claude Code uses keys of its own behind a tray switch, so it can be shut out without shutting out Open
+  WebUI and the other clients.
+- 2026-11-19: The installer checks this PC and recommends models and features; voice typing offers Parakeet and
+  Canary-Qwen beside Whisper.
+- 2026-12-02: The tray and the installer draw rounded controls from pictures made in pure Python, with no Pillow,
+  so no new compiled module needs Smart App Control's approval.
 
 ## Background knowledge
 
 The stack rests on a few domains a newcomer may not know: how local models use GPU memory, how a gateway routes
 requests, how privacy is enforced rather than advised, how Windows keeps background services alive, and how coding
-agents improve from traces. Start with [docs/knowledge/README.md](docs/knowledge/README.md), which gives a reading
-order and a glossary.
+agents improve from traces. Newer topics cover text to speech, blocking unsafe sites and building the desktop windows
+with Tk. Start with [docs/knowledge/README.md](docs/knowledge/README.md), which gives a reading
+order; the domain terms are in [docs/knowledge/GLOSSARY.md](docs/knowledge/GLOSSARY.md).
 
 ## Repository layout
 
@@ -297,6 +329,7 @@ infrastructure/    litellm/ (config.yaml generated, custom_callbacks.py), docker
 skills/            your own skills library, synced weekly by a scheduled task (README, sync.yaml, sync-task-prompt.md)
 .opencode/ opencode.json  config/openwebui/ config/continue/   evals/ (generated gates)   memory/   traces/   retro/
 docs/              ORCHESTRATOR-DESIGN.md, manuals/, plans/ (private-first plans), design/ (decision log, plan index),
-                   knowledge/ (domain background for newcomers), decisions/ (ADRs), research/, archive/,
+                   knowledge/ (domain background for newcomers), learn/ (how the stack works, .md + .html),
+                   decisions/ (ADRs), research/, archive/,
                    HANDOFF-2026-10-24.md
 ```

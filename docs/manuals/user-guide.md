@@ -38,17 +38,26 @@ Hover over the icon to see `Agent Stack: N/M up`. The tray checks the services e
 
 The window is titled **Agent Stack** and follows Windows light or dark mode. The header shows the machine name, the
 primary model and its context size, and `private only` or `external models allowed`. The pill on the right shows
-`N/M running · checked HH:MM:SS`. Closing the window only hides it. It has four tabs: Overview, Usage, Settings and
-Resources.
+`N/M running · checked HH:MM:SS`. Closing the window only hides it. It has five tabs: Overview, Usage, Settings,
+Resources and Photos (photo search; see [Searching your photos](#searching-your-photos)).
 
 *Overview*
 
 - **Services**: one row per module, named for what it does, with the program behind it, its port and its state on
   the line below: **Local models** (Ollama), **Gateway** (LiteLLM), **Agent tools** (the orchestrator), **Chat in the
-  browser** (Open WebUI), **Trace viewer** (Phoenix), **Image generation** (ComfyUI), **Voice typing** (Whisper) and
-  **Read aloud** (Kokoro, inside voice typing). The state reads `Running · pid N`, `Stopped`, `Off in settings`
-  (turned off in the Settings tab), `Not installed` (its feature was not installed; amber when the profile still has
-  it turned on) or `Not available yet`. On the right are two columns:
+  browser** (Open WebUI), **Trace viewer** (Phoenix), **Image generation** (ComfyUI), **Photo search**, **Voice typing**
+  (Whisper) and **Read aloud** (Kokoro, inside voice typing). The line under the name ends in `· pid N` while the module runs. The
+  state is a tinted badge: `Running` (green), `Starting... N s` or `Stopping... N s` (amber), `Stopped` (red; `Not
+  running` for Ollama), `Off in settings` (grey: turned off in the Settings tab), `Not installed` (its feature was not
+  installed; amber when the profile still has it turned on) or `Not available yet`.
+
+  Each module the tray starts (Gateway, Agent tools, Chat in the browser, Trace viewer, Image generation, Photo
+  search, Voice typing, when they are on in Settings) has a **Start with the tray** switch under its name. Turn it off and the tray
+  leaves that module stopped the next time it starts; it does not stop what runs now. The choice is saved at once
+  under `autostart:` in your machine profile. A module left stopped this way still counts as down in the tray icon.
+  Local models have no switch, because the Ollama app starts them; read aloud starts with voice typing.
+
+  On the right are two columns:
   - **Open**, **Hide**/**Show** (one per line): Open opens the module in your browser; voice typing has **Hide mic**
     and **Hide pencil**, read aloud **Hide speaker**;
   - **Start**/**Stop**, blank where the stack does not start or stop the module: Ollama belongs to the Ollama app
@@ -97,7 +106,11 @@ Resources.
   names, a Hugging Face download from another tool) are grey; download caches say they can be deleted. Double-click a
   row, or select it and press **Open folder**, to open its folder. A missing drive (the Hugging Face cache on an
   unplugged USB drive) shows in amber.
-- At the bottom: **Open chat**, **Start all**, **Stop all**, **Logs** and the **Start at login** checkbox.
+- At the bottom: **Open chat**, **Start all**, **Stop all**, **Logs** and the **Start at login** switch. **Open chat**
+  and each row's **Open** are greyed while their service is not up.
+
+The keyboard works everywhere in the window: Tab moves between controls (a control below the visible part scrolls
+into view), and Enter or Space presses the focused button.
 
 *Usage*
 

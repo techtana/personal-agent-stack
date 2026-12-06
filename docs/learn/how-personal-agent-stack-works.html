@@ -1,0 +1,715 @@
+<!doctype html>
+<!-- source: how-personal-agent-stack-works.md — edit that file, then regenerate this one -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How personal-agent-stack works</title>
+<style>
+/* Colours live only in these variables. Diagrams use them too, through the
+   classes below, so every drawing follows light and dark mode. */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --fg: #1d2127;
+  --muted: #59626e;
+  --border: #d9dee5;
+  --surface: #f4f6f9;
+  --accent: #2563c9;
+  --code-bg: #eef1f5;
+  /* diagrams */
+  --d-fill: #ffffff;
+  --d-stroke: #59626e;
+  --d-text: #1d2127;
+  --d-sub: #4a525d;
+  --d-arrow: #59626e;
+  /* categories for boxes: a soft fill with a matching border */
+  --c1-fill: #e3edfd; --c1-stroke: #2563c9;
+  --c2-fill: #e2f3e8; --c2-stroke: #2b8552;
+  --c3-fill: #fcefd9; --c3-stroke: #b87309;
+  --c4-fill: #f1e7fa; --c4-stroke: #8447bd;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181d;
+    --fg: #e4e7ec;
+    --muted: #9aa3ae;
+    --border: #2f363f;
+    --surface: #1c2027;
+    --accent: #7eaaf6;
+    --code-bg: #242a33;
+    --d-fill: #1c2027;
+    --d-stroke: #9aa3ae;
+    --d-text: #e4e7ec;
+    --d-sub: #b4bcc6;
+    --d-arrow: #9aa3ae;
+    --c1-fill: #1b2a45; --c1-stroke: #7eaaf6;
+    --c2-fill: #163222; --c2-stroke: #5cc08a;
+    --c3-fill: #3a2a0f; --c3-stroke: #e0a640;
+    --c4-fill: #2d2140; --c4-stroke: #b98ae6;
+  }
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1.0625rem/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+a { color: var(--accent); }
+code {
+  font: 0.9em ui-monospace, "Cascadia Code", Consolas, monospace;
+  background: var(--code-bg);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+  overflow-wrap: anywhere;
+}
+pre { background: var(--code-bg); padding: 0.8rem 1rem; border-radius: 6px; overflow-x: auto; }
+pre code { padding: 0; background: none; overflow-wrap: normal; }
+.skip { position: absolute; left: -999px; }
+.skip:focus { left: 1rem; top: 1rem; background: var(--bg); padding: 0.5rem; z-index: 1; }
+
+/* Layout: table of contents beside the text on wide screens, on top on phones. */
+.layout {
+  display: grid;
+  grid-template-columns: 15rem minmax(0, 1fr);
+  gap: 3rem;
+  max-width: 72rem;
+  margin: 0 auto;
+  padding: 2rem 1.5rem 4rem;
+}
+nav.toc {
+  position: sticky;
+  top: 1.5rem;
+  align-self: start;
+  max-height: calc(100vh - 3rem);
+  overflow-y: auto;
+  font-size: 0.9rem;
+  line-height: 1.4;
+}
+nav.toc h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 0.6rem; }
+nav.toc ol { list-style: none; padding: 0; margin: 0; }
+nav.toc li { margin: 0.35rem 0; }
+nav.toc a { color: var(--muted); text-decoration: none; display: block; padding-left: 0.6rem; border-left: 2px solid transparent; }
+nav.toc a:hover { color: var(--fg); }
+nav.toc a[aria-current] { color: var(--accent); border-left-color: var(--accent); font-weight: 600; }
+main { max-width: 75ch; min-width: 0; }
+@media (max-width: 860px) {
+  .layout { grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-top: 1rem; }
+  nav.toc { position: static; max-height: none; border-bottom: 1px solid var(--border); padding-bottom: 1rem; }
+}
+
+header.page-head { border-bottom: 1px solid var(--border); margin-bottom: 2rem; }
+.eyebrow { color: var(--muted); font-size: 0.9rem; margin: 0; }
+h1 { font-size: 2.1rem; line-height: 1.2; margin: 0.3rem 0 0.8rem; }
+.lede { font-size: 1.15rem; }
+.checked { color: var(--muted); font-size: 0.9rem; }
+h2 { font-size: 1.5rem; line-height: 1.25; margin: 3rem 0 0.8rem; scroll-margin-top: 1rem; }
+h3 { font-size: 1.15rem; margin: 2rem 0 0.5rem; }
+section { scroll-margin-top: 1rem; }
+table { border-collapse: collapse; width: 100%; font-size: 0.95rem; display: block; overflow-x: auto; }
+th, td { text-align: left; vertical-align: top; padding: 0.45rem 0.7rem; border-bottom: 1px solid var(--border); }
+th { background: var(--surface); }
+.note { background: var(--surface); border-left: 3px solid var(--accent); padding: 0.7rem 1rem; border-radius: 0 6px 6px 0; }
+
+/* Figures: a wide diagram scrolls inside its own frame on a phone; the page never scrolls sideways. */
+figure { margin: 2rem 0; }
+figure .diagram { overflow-x: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); padding: 0.5rem; }
+figure svg { display: block; width: 100%; min-width: 34rem; height: auto; }
+figcaption { color: var(--muted); font-size: 0.95rem; margin-top: 0.6rem; }
+ul.legend { list-style: none; padding: 0; margin: 0.6rem 0 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.2rem; font-size: 0.9rem; color: var(--muted); }
+ul.legend .swatch { display: inline-block; width: 0.9em; height: 0.9em; border-radius: 3px; border: 1.5px solid; vertical-align: -0.1em; margin-right: 0.4em; }
+
+/* Diagram parts. Use these classes; never hard-code colours in the SVG. */
+svg.d text { fill: var(--d-text); font: 14px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+svg.d .name { font-weight: 600; }
+svg.d .sub { fill: var(--d-sub); font-size: 12.5px; }
+svg.d .box { fill: var(--d-fill); stroke: var(--d-stroke); stroke-width: 1.5; }
+svg.d .group { fill: none; stroke: var(--d-stroke); stroke-width: 1; stroke-dasharray: 5 4; }
+svg.d .c1 { fill: var(--c1-fill); stroke: var(--c1-stroke); }
+svg.d .c2 { fill: var(--c2-fill); stroke: var(--c2-stroke); }
+svg.d .c3 { fill: var(--c3-fill); stroke: var(--c3-stroke); }
+svg.d .c4 { fill: var(--c4-fill); stroke: var(--c4-stroke); }
+svg.d .arrow { fill: none; stroke: var(--d-arrow); stroke-width: 1.5; }
+svg.d .head { fill: var(--d-arrow); }
+/* Arrow labels get a halo in the page colour, so a line behind them never strikes through the text. */
+svg.d .label { font-size: 12.5px; paint-order: stroke; stroke: var(--surface); stroke-width: 5px; stroke-linejoin: round; }
+svg.d .step { fill: var(--accent); }
+svg.d .step-num { fill: var(--bg); font-size: 12px; font-weight: 700; }
+.swatch.c1 { background: var(--c1-fill); border-color: var(--c1-stroke); }
+.swatch.c2 { background: var(--c2-fill); border-color: var(--c2-stroke); }
+.swatch.c3 { background: var(--c3-fill); border-color: var(--c3-stroke); }
+.swatch.c4 { background: var(--c4-fill); border-color: var(--c4-stroke); }
+
+dl.glossary dt { font-weight: 600; margin-top: 1rem; scroll-margin-top: 1rem; }
+dl.glossary dd { margin: 0.2rem 0 0 0; }
+footer { margin-top: 4rem; color: var(--muted); font-size: 0.9rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+
+@media print {
+  nav.toc, .skip { display: none; }
+  .layout { display: block; max-width: none; }
+  figure .diagram { overflow: visible; }
+  figure svg { min-width: 0; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to the content</a>
+<div class="layout">
+
+<nav class="toc" aria-label="Contents">
+  <h2>On this page</h2>
+  <ol>
+    <li><a href="#what-it-does">What personal-agent-stack does</a></li>
+    <li><a href="#big-picture">The big picture</a></li>
+    <li><a href="#key-tech">Key technologies and how they connect</a></li>
+    <li><a href="#one-action">Follow one everyday action</a></li>
+    <li><a href="#where-data-lives">Where data lives</a></li>
+    <li><a href="#repo-map">Repository map</a></li>
+    <li><a href="#build-run">Build and run</a></li>
+    <li><a href="#ground-rules">Ground rules for contributors</a></li>
+    <li><a href="#start-reading">Where to start reading</a></li>
+    <li><a href="#glossary-and-acronyms">Glossary and acronyms</a></li>
+    <li><a href="#further-reading">Further reading</a></li>
+  </ol>
+</nav>
+
+<main id="content">
+<header class="page-head">
+  <p class="eyebrow">personal-agent-stack · learning guide</p>
+  <h1>How personal-agent-stack works</h1>
+  <p class="lede">This page teaches a developer or product owner who is new to the codebase how the whole stack fits together: the parts and how they talk, one chat message followed from the click to the model and back, where each kind of data is kept, and where to start reading. An illustrated version of the same page is <a href="how-personal-agent-stack-works.html"><code>how-personal-agent-stack-works.html</code></a>; open it in a browser from a clone.</p>
+  <p class="checked">Checked against the code on <time datetime="2026-12-05">2026-12-05</time> (commit <code>2c1198b</code>). This page is generated from <code>docs/learn/how-personal-agent-stack-works.md</code>; edit that file, not this one.</p>
+</header>
+
+<section id="what-it-does">
+<h2>What personal-agent-stack does</h2>
+<p>personal-agent-stack is a private AI workstation for one person on one Windows PC with an NVIDIA graphics card. The owner chats with local models in a browser, writes code with AI agents, types by voice into any app, has selected text rewritten or read aloud, makes images and searches their own photos, and every one of those requests is processed on the PC itself. Nothing is sent to an outside model service: outside models are switched off in the build and can only come back as an explicit, gated choice.</p>
+<p>The stack does not write its own AI harness. It puts existing open-source programs together (Ollama runs the models, LiteLLM is the one address every client calls, Open WebUI is the chat page) and adds the glue: an installer that checks the PC and installs what fits, a tray window that runs and watches every service, a voice typing app, a photo search service, and a build step that turns one definition of six "department" agents into the files each tool needs.</p>
+</section>
+
+<section id="big-picture">
+<h2>The big picture</h2>
+<p>Think of the stack as a small office. <strong>Ollama</strong> is the specialist who does the actual thinking; it runs the models on the graphics card (GPU). The <strong>gateway</strong> (LiteLLM) is the front desk: every request comes to it, it decides which model gets the work, refuses anything that would leave the building, writes a log line, and hands the answer back. <strong>Open WebUI</strong> is the meeting room where the owner chats. The <strong>tray app</strong> is the building manager: it starts the services, checks every few seconds that each is up, and shows usage and settings. The <strong>voice typing app</strong> is a helper at the owner's desk that listens, types and reads aloud in whatever app is in front. The analogy stops at security: the "building" has no locked doors between rooms, because every program on the PC can reach every local port; each service checks a key instead.</p>
+<p>The main parts:</p>
+<table>
+  <thead><tr><th>Part</th><th>What it is for</th><th>Where it runs</th><th>Entry point</th></tr></thead>
+  <tbody>
+    <tr><td>Local models</td><td>Runs the chat, embedding and autocomplete models on the GPU</td><td>The Ollama app, port 11434</td><td>installed by <code>scripts/stacklib/install.py</code></td></tr>
+    <tr><td>Gateway</td><td>One OpenAI- and Anthropic-compatible address for every model; private-only routing, model label, traces</td><td><code>PAS-LiteLLM.exe</code>, port 4000</td><td>generated <code>infrastructure/litellm/config.yaml</code>, hooks in <code>infrastructure/litellm/</code></td></tr>
+    <tr><td>Chat in the browser</td><td>The owner's chat page, with the department models, images, microphone and photo search</td><td><code>PAS-OpenWebUI.exe</code>, port 3000</td><td>started by <code>services.commands()</code> in <code>scripts/stacklib/services.py</code></td></tr>
+    <tr><td>Agent tools</td><td>An MCP server that hands a task to a department and returns a job handle</td><td><code>PAS-Orchestrator.exe</code>, port 8765</td><td><code>orchestrator/server.py</code></td></tr>
+    <tr><td>Tray app</td><td>Starts, stops and watches the services; Overview, Usage, Settings, Resources and Photos tabs</td><td><code>PAS-Tray.exe</code>, no port</td><td><code>scripts/tray.py</code>, <code>main()</code></td></tr>
+    <tr><td>Installer</td><td>Checks the PC, asks which features to install, runs setup in a background worker</td><td><code>PAS-Installer.exe</code></td><td><code>scripts/installer.py</code>; worker <code>stacklib/install.py</code> <code>run_worker</code></td></tr>
+    <tr><td>Voice typing</td><td>Dictation, refine selected text and read aloud in any app; Whisper for Open WebUI's microphone</td><td><code>PAS-VoiceTyping.exe</code>, port 8790</td><td><code>python -m stacklib.dictation run</code> (<code>scripts/stacklib/dictation/app.py</code>)</td></tr>
+    <tr><td>Photo search</td><td>Finds the owner's photos by words or by a photo, for Open WebUI only</td><td><code>PAS-PhotoSearch.exe</code>, port 8190</td><td><code>python -m photosearch serve</code> (<code>photosearch/service.py</code>)</td></tr>
+  </tbody>
+</table>
+<p>Optional parts: ComfyUI for images (port 8188), Phoenix for traces (port 6006, blocked by Smart App Control on the reference machine), and Kokoro-FastAPI (port 8880, not built yet). Every service listens on 127.0.0.1 only.</p>
+
+<figure id="fig-big-picture">
+  <div class="diagram">
+    <svg class="d" viewBox="0 0 720 570" role="img" aria-label="The stack's main parts and how they talk: the owner and Claude Code call Open WebUI, voice typing and the gateway, every text model call goes through the gateway to Ollama, and the tray starts, stops and checks the services inside the dashed frame.">
+      <title>The stack's main parts and how they talk: the owner and Claude Code call Open WebUI, voice typing and the gateway, every text model call goes through the gateway to Ollama, and the tray starts, stops and checks the services inside the dashed frame.</title>
+      <defs><marker id="fig-big-picture-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <rect class="group" x="55" y="112" width="420" height="328" rx="10"/>
+      <rect class="box c1" x="70" y="20" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="140" y="49.5">Owner</tspan></text>
+      <rect class="box c1" x="570" y="20" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="640" y="49.5">Claude Code</tspan></text>
+      <rect class="box c2" x="320" y="130" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="390" y="151.5">Voice typing</tspan><tspan class="sub" x="390" dy="16">:8790</tspan></text>
+      <rect class="box c2" x="70" y="250" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="140" y="271.5">Open WebUI</tspan><tspan class="sub" x="140" dy="16">:3000</tspan></text>
+      <rect class="box c3" x="320" y="250" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="390" y="271.5">Gateway</tspan><tspan class="sub" x="390" dy="16">LiteLLM :4000</tspan></text>
+      <rect class="box c4" x="570" y="250" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="640" y="271.5">Ollama</tspan><tspan class="sub" x="640" dy="16">:11434</tspan></text>
+      <rect class="box c2" x="70" y="370" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="140" y="391.5">Photo search</tspan><tspan class="sub" x="140" dy="16">:8190</tspan></text>
+      <rect class="box c2" x="320" y="370" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="390" y="391.5">Agent tools</tspan><tspan class="sub" x="390" dy="16">:8765</tspan></text>
+      <rect class="box c2" x="70" y="490" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="140" y="511.5">ComfyUI</tspan><tspan class="sub" x="140" dy="16">:8188</tspan></text>
+      <rect class="box box" x="570" y="490" width="140" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="640" y="519.5">Tray app</tspan></text>
+      <line class="arrow" x1="140" y1="70" x2="140" y2="250" marker-end="url(#fig-big-picture-arrow)"/>
+      <line class="arrow" x1="210" y1="50" x2="350" y2="130" marker-end="url(#fig-big-picture-arrow)"/>
+      <line class="arrow" x1="190" y1="250" x2="320" y2="170" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="215" y="205">microphone</tspan></text>
+      <line class="arrow" x1="210" y1="275" x2="320" y2="275" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="265" y="267">chat, embeddings</tspan></text>
+      <line class="arrow" x1="210" y1="295" x2="320" y2="390" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="262" y="325">tools (MCP)</tspan></text>
+      <line class="arrow" x1="140" y1="300" x2="140" y2="370" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="148" y="340">photo search</tspan></text>
+      <path class="arrow" d="M70,275 L30,275 L30,515 L70,515" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="middle" transform="translate(20,395) rotate(-90)"><tspan x="0" y="0">images</tspan></text>
+      <line class="arrow" x1="390" y1="180" x2="390" y2="250" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="end"><tspan x="382" y="222">clean-up, refine</tspan></text>
+      <line class="arrow" x1="390" y1="370" x2="390" y2="300" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="398" y="332">department</tspan><tspan x="398" y="348">task</tspan></text>
+      <line class="arrow" x1="610" y1="70" x2="460" y2="258" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="562" y="152">own key</tspan></text>
+      <line class="arrow" x1="460" y1="275" x2="570" y2="275" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="515" y="267">model calls</tspan></text>
+      <line class="arrow" stroke-dasharray="6 4" x1="600" y1="490" x2="450" y2="440" marker-end="url(#fig-big-picture-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="515" y="482">start, stop, health</tspan></text>
+    </svg>
+  </div>
+  <ul class="legend" aria-label="Legend">
+    <li><span class="swatch c1"></span>people and clients</li>
+    <li><span class="swatch c2"></span>services</li>
+    <li><span class="swatch c3"></span>the gateway</li>
+    <li><span class="swatch c4"></span>the model runner</li>
+  </ul>
+  <figcaption><em>Every text model call goes through the gateway; only images, speech and photo search have services of their own.</em></figcaption>
+</figure>
+
+<p>The tray owns the services because a service started from a terminal or an agent session dies when that session ends. The tray is launched through Explorer at sign-in, so it and its children belong to no session (<a href="../knowledge/windows-service-hosting.md"><code>windows-service-hosting.md</code></a>).</p>
+</section>
+
+<section id="key-tech">
+<h2>Key technologies and how they connect</h2>
+<p>The product is built on Python programs managed by uv, three large open-source services (Ollama, LiteLLM, Open WebUI), model runtimes for speech and pictures, and Tk for its own windows. Each is explained below in a few sentences: what it is, what the stack uses it for, where it is wired in, and the trap a newcomer usually falls into.</p>
+
+<h3>Ollama</h3>
+<p>Ollama is a program that downloads open models and runs them on the GPU, with an HTTP interface on port 11434. The stack uses it for every chat, embedding and autocomplete model; <code>machines/_defaults.yaml</code> picks which models by the PC's GPU memory and RAM (a "hardware class"), and <code>scripts/stacklib/ollama.py</code> talks to it. The idea to grasp first is that a model must fit in GPU memory together with its context (the KV cache), so model and context size are chosen together. Traps: the Ollama app's own <strong>Model location</strong> setting wins over the <code>OLLAMA_MODELS</code> variable, and Ollama keeps the <code>keep_alive</code> of the last request, so gateway aliases that share a model must send the same options. <a href="https://ollama.com/download">Ollama</a></p>
+
+<h3>LiteLLM (the gateway)</h3>
+<p>LiteLLM is a proxy that speaks both the OpenAI and the Anthropic request formats and forwards each request to a configured model. The stack pins <code>litellm[proxy]</code> 1.106.3 as a separate uv tool. Its config, <code>infrastructure/litellm/config.yaml</code>, is generated by <code>scripts/stacklib/litellm_build.py</code>; the hooks in <code>infrastructure/litellm/custom_callbacks.py</code> (model label, traces) and <code>custom_auth.py</code> (Claude's key and switch) are hand-written. First idea: clients call <strong>aliases</strong> (<code>docs</code>, <code>local-primary</code>), never real model names, and each department alias is a complexity router. Traps: a hook that raises a plain exception becomes a retried HTTP 500, <code>custom_auth</code> turns off LiteLLM's common checks unless <code>custom_auth_run_common_checks</code> is set, and the admin page (<code>/ui</code>) needs Postgres, which the stack does not run. <a href="https://docs.litellm.ai/docs/proxy/auto_routing">LiteLLM proxy docs</a></p>
+
+<h3>Open WebUI</h3>
+<p>Open WebUI is a chat page for models, run as a uv tool on port 3000. The stack uses it as the owner's main surface: the department models, the microphone (sent to voice typing), the image button (sent to ComfyUI), the agent tools (MCP) and photo search (a hand-written Pipe in <code>config/openwebui/functions/photo_search.py</code>). Its environment is set in <code>services.commands()</code>. First idea: Open WebUI copies environment variables into its own settings table only the first time; after that it reads the table on every request, so the stack writes rows into <code>webui.db</code> (after a backup) to change an existing install. Trap: in its site filters an entry without <code>!</code> turns the list into an allow-list. <a href="https://docs.openwebui.com/features/plugin/functions/pipe">Open WebUI docs</a></p>
+
+<h3>FastMCP and the Model Context Protocol</h3>
+<p>MCP (Model Context Protocol) is a standard way for an AI client to call tools on a separate server. The orchestrator uses <code>fastmcp</code> 4.1.3 to offer five tools over streamable HTTP at <code>http://127.0.0.1:8765/mcp</code> (<code>orchestrator/server.py</code>); Claude Code finds it through <code>.mcp.json</code>, OpenCode through <code>opencode.json</code>, Open WebUI through its tool-server setting. First idea: <code>delegate</code> returns a job handle at once and the client polls <code>get_job</code>, because a local model can take minutes. Trap: Claude Code blanks environment variables named like <code>*_TOKEN</code> or <code>*_API_KEY</code> in <code>.mcp.json</code>, hence the names <code>ORCHESTRATOR_BEARER</code> and <code>ORCHESTRATOR_CLAUDE_BEARER</code>.</p>
+
+<h3>uv</h3>
+<p>uv is a fast Python package and environment manager. It builds the project environment (<code>pyproject.toml</code>), installs LiteLLM, Open WebUI and Phoenix as isolated tools (their dependency pins conflict), builds the separate environments for voice typing, ComfyUI and photo search, and runs every command (<code>uv run scripts/stack.py ...</code>). Trap: Smart App Control judges each launcher <code>.exe</code> by reputation, so the stack starts tools through their environment's <code>python.exe</code>, builds the project venv on a signed python.org Python (<code>python-preference = "system"</code>), and runs tests with <code>python -m pytest</code>. <a href="https://docs.astral.sh/uv/">uv docs</a></p>
+
+<h3>Tkinter, ttk and pystray</h3>
+<p>Tkinter is Python's built-in binding to the Tk toolkit; ttk is its themed widget set. The tray window, the installer and voice typing's floating buttons are Tk windows; <code>scripts/stacklib/theme.py</code> styles them, and pystray (with Pillow for the icon) puts the icon in the notification area. First idea: only the thread that created the widgets may touch them; other threads post work to a queue the Tk thread drains. Traps: Tk's own clipboard calls crash Python 3.14.7 on Windows, and ttk image elements with soft edges draw very slowly on Tk 9.0.4. See <a href="../knowledge/tk-desktop-ui.md"><code>tk-desktop-ui.md</code></a>.</p>
+
+<h3>faster-whisper and CTranslate2</h3>
+<p>faster-whisper runs OpenAI's Whisper speech-to-text models on CTranslate2, a fast inference engine. Voice typing uses it (<code>faster-whisper</code> 1.2.1, model <code>large-v3-turbo</code>) in its own environment (<code>scripts/stacklib/dictation/stt.py</code>, <code>engine.py</code>), and the same engine answers Open WebUI's microphone. Parakeet (through onnx-asr) and Canary-Qwen (through transcribe.cpp) are offered beside it. Traps: on Windows it needs <code>cublas64_12.dll</code>, which the stack borrows from Ollama's own folder, and it checks huggingface.co on every load unless told to use local files first.</p>
+
+<h3>ONNX Runtime, Kokoro and espeak-ng</h3>
+<p>ONNX Runtime runs models saved in the ONNX format on the CPU or, with <code>onnxruntime-gpu</code>, on an NVIDIA GPU. Read aloud uses it for Kokoro-82M, a small text-to-speech model, and for Piper voices; espeak-ng (loaded as a DLL) turns text into the phonemes Kokoro reads (<code>dictation/tts.py</code>, <code>speak.py</code>, <code>espeak.py</code>). Traps: <code>onnxruntime-gpu</code> does not count as <code>onnxruntime</code>, so installing faster-whisper puts the CPU build back and CUDA silently disappears; and espeak-ng drops punctuation, which must be put back. See <a href="../knowledge/text-to-speech.md"><code>text-to-speech.md</code></a>.</p>
+
+<h3>ComfyUI and PyTorch</h3>
+<p>ComfyUI runs image, video and audio models as workflows of nodes, with an HTTP interface on port 8188; PyTorch is the library underneath. The installer clones it into the media folder with CUDA wheels of PyTorch, and Open WebUI calls it directly with the workflow <code>config/comfyui/workflows/z_image_turbo.json</code> (<code>scripts/stacklib/media.py</code>). Traps: it must not be started with Python's <code>-P</code> flag (it imports its own folder), and it keeps finished jobs only in memory, so the tray reads its <code>/history</code> to count them.</p>
+
+<h3>SigLIP 2, DINOv2 and OpenCV (photo search)</h3>
+<p>Photo search turns each photo into vectors with two models from Hugging Face's <code>transformers</code>: SigLIP 2 for "what is in it" (and for words) and DINOv2 for "the same object", on tiles of the photo; OpenCV's SIFT and RANSAC then check an exact crop. It runs in its own environment (<code>photosearch/requirements.txt</code>). Trap: SigLIP's text half takes 2.6 GB of RAM in float32; the service keeps it in bfloat16. See <a href="../knowledge/photo-search.md"><code>photo-search.md</code></a>.</p>
+
+<h3>PyYAML, psutil and httpx</h3>
+<p>Three small libraries carry a lot: PyYAML reads every profile, agent and catalog file (and <code>stacklib/yamledit.py</code> patches profiles line by line so comments survive); psutil lists processes and their memory for the tray and lets photo search check which process is calling; httpx makes the HTTP calls between the stack's own parts.</p>
+
+<h3>Data systems and how they connect</h3>
+<p>Data is kept in plain files and two kinds of database. Secrets are in <code>.env</code>; settings in the machine profile (YAML); runtime state in <code>.run/</code> (pid files, logs, installer state, the Claude switch file); usage in append-only JSON Lines files under <code>traces/</code>. SQLite files hold Open WebUI's chats (<code>webui.db</code>), the orchestrator's jobs (<code>orchestrator/data/jobs.sqlite</code>) and photo search's catalog. Model weights live in Ollama's store and the Hugging Face cache. PostgreSQL is installed by the winget configuration but nothing uses it yet. The section <a href="#where-data-lives">Where data lives</a> says who reads and writes each.</p>
+
+<figure id="fig-tech-map">
+  <div class="diagram">
+    <svg class="d" viewBox="0 0 720 650" role="img" aria-label="The technology map: each arrow is a local HTTP call or a local file, labelled with the protocol and format that travel on it; nothing leaves the PC.">
+      <title>The technology map: each arrow is a local HTTP call or a local file, labelled with the protocol and format that travel on it; nothing leaves the PC.</title>
+      <defs><marker id="fig-tech-map-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <rect class="box c2" x="50" y="110" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="115" y="139.5">Photo search</tspan></text>
+      <rect class="box c2" x="50" y="290" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="115" y="319.5">Open WebUI</tspan></text>
+      <rect class="box c4" x="50" y="400" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="115" y="421.5">webui.db</tspan><tspan class="sub" x="115" dy="16">SQLite</tspan></text>
+      <rect class="box c2" x="50" y="490" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="115" y="519.5">ComfyUI</tspan></text>
+      <rect class="box c1" x="300" y="20" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="365" y="49.5">Claude Code</tspan></text>
+      <rect class="box c2" x="300" y="200" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="365" y="229.5">Orchestrator</tspan></text>
+      <rect class="box c2" x="300" y="400" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="365" y="429.5">Voice typing</tspan></text>
+      <rect class="box c3" x="550" y="110" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="615" y="139.5">Ollama</tspan></text>
+      <rect class="box c3" x="550" y="290" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="615" y="311.5">LiteLLM</tspan><tspan class="sub" x="615" dy="16">the gateway</tspan></text>
+      <rect class="box c4" x="550" y="400" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="615" y="421.5">traces/</tspan><tspan class="sub" x="615" dy="16">JSON Lines</tspan></text>
+      <rect class="box c1" x="550" y="490" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="615" y="519.5">Tray</tspan></text>
+      <rect class="box c2" x="550" y="580" width="130" height="50" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="615" y="609.5">Phoenix</tspan></text>
+      <line class="arrow" x1="180" y1="315" x2="550" y2="315" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="365" y="308">HTTP, OpenAI chat JSON</tspan></text>
+      <line class="arrow" x1="180" y1="300" x2="300" y2="225" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="240" y="205">MCP streamable</tspan><tspan x="240" dy="14">HTTP, JSON-RPC</tspan></text>
+      <line class="arrow" x1="180" y1="330" x2="300" y2="425" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="232" y="432">HTTP multipart,</tspan><tspan x="232" dy="14">audio file</tspan></text>
+      <line class="arrow" x1="115" y1="290" x2="115" y2="160" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="123" y="178">HTTP, search JSON</tspan></text>
+      <line class="arrow" x1="115" y1="340" x2="115" y2="400"/>
+      <path class="arrow" d="M50,315 L22,315 L22,515 L50,515" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="middle" transform="translate(14,415) rotate(-90)"><tspan x="0" y="0">HTTP, workflow JSON</tspan></text>
+      <line class="arrow" x1="430" y1="45" x2="585" y2="290" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="end"><tspan x="462" y="100">HTTP, Anthropic</tspan><tspan x="462" dy="14">messages JSON</tspan></text>
+      <line class="arrow" x1="430" y1="225" x2="562" y2="290" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="480" y="205">HTTP, OpenAI</tspan><tspan x="480" dy="14">chat JSON</tspan></text>
+      <line class="arrow" x1="430" y1="425" x2="575" y2="340" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="500" y="415">HTTP, OpenAI</tspan><tspan x="500" dy="14">chat JSON</tspan></text>
+      <line class="arrow" x1="630" y1="290" x2="630" y2="160" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="638" y="222">HTTP, Ollama</tspan><tspan x="638" dy="14">chat JSON</tspan></text>
+      <line class="arrow" x1="615" y1="340" x2="615" y2="400" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="623" y="364">append,</tspan><tspan x="623" dy="14">JSON Lines</tspan></text>
+      <line class="arrow" x1="615" y1="490" x2="615" y2="450" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="623" y="466">read,</tspan><tspan x="623" dy="14">JSON Lines</tspan></text>
+      <path class="arrow" stroke-dasharray="6 4" d="M680,315 L700,315 L700,605 L680,605" marker-end="url(#fig-tech-map-arrow)"/>
+      <text class="label" text-anchor="middle" transform="translate(712,460) rotate(-90)"><tspan x="0" y="0">OTLP over HTTP</tspan></text>
+    </svg>
+  </div>
+  <ul class="legend" aria-label="Legend">
+    <li><span class="swatch c1"></span>clients and the tray</li>
+    <li><span class="swatch c2"></span>services</li>
+    <li><span class="swatch c3"></span>gateway and models</li>
+    <li><span class="swatch c4"></span>data stores</li>
+  </ul>
+  <figcaption><em>Every arrow is a local HTTP call or a local file; nothing on this map leaves the PC.</em></figcaption>
+</figure>
+</section>
+
+<section id="one-action">
+<h2>Follow one everyday action</h2>
+<p>The action the owner does most is sending a chat message to a department model, say <code>docs</code>, in Open WebUI. The numbers match the drawing.</p>
+<ol>
+  <li><strong>The owner picks the model and sends.</strong> Open WebUI lists <code>docs</code> because the build generated <code>config/openwebui/docs.json</code> (<code>agents_build.build_openwebui_model</code>): the system prompt, native tool calling and the agent tools switched on.</li>
+  <li><strong>Open WebUI calls the gateway.</strong> It POSTs an OpenAI chat request to <code>http://127.0.0.1:4000/v1/chat/completions</code> with the gateway's master key. Its own Ollama connection is switched off (<code>services.py</code>, <code>openwebui_*</code> environment), so it cannot reach a model past the gateway.</li>
+  <li><strong>The gateway checks the key.</strong> <code>custom_auth.user_api_key_auth</code> (<code>infrastructure/litellm/custom_auth.py</code>) handles only Claude's own key; for any other key it returns nothing and LiteLLM's master-key check decides.</li>
+  <li><strong>The router picks a tier.</strong> The alias <code>docs</code> is a complexity router (<code>litellm_build.py</code>): a quick heuristic, not a model call, sorts the request into a tier that maps to <code>local-small</code> or <code>local-primary</code>. Every deployment it can pick is labelled <code>data_class: private</code>; the build refused to write the config otherwise (<code>check_private</code>). There is no per-request content check yet: the privacy gate is planned, not built.</li>
+  <li><strong>Ollama runs the model.</strong> LiteLLM calls <code>http://127.0.0.1:11434</code> with the model and its <code>num_ctx</code>; Ollama answers.</li>
+  <li><strong>The gateway labels the reply.</strong> <code>custom_callbacks.py</code> appends <code>**Used:** qwen3.5:9b (Local) via docs</code> and the route, unless the request asked for JSON or ended in a tool call.</li>
+  <li><strong>The gateway writes a trace line.</strong> One JSON line per request in <code>traces/litellm/&lt;date&gt;.jsonl</code>: alias, served model, tokens, timings, data class, client. No prompt text.</li>
+  <li><strong>The answer streams back</strong> to Open WebUI, which stores the chat in its own database, <code>webui.db</code>.</li>
+  <li><strong>The tray counts it.</strong> On its next poll the tray's Usage tab reads the trace line (<code>stacklib/usage.py</code>) and adds it to the row for <code>qwen3.5:9b</code>, client Open WebUI.</li>
+</ol>
+
+<figure id="fig-chat-sequence">
+  <div class="diagram">
+    <svg class="d" viewBox="0 0 720 690" role="img" aria-label="The nine steps of one chat message from the owner through Open WebUI, the gateway and Ollama, with the tray counting it at the end.">
+      <title>The nine steps of one chat message from the owner through Open WebUI, the gateway and Ollama, with the tray counting it at the end.</title>
+      <defs><marker id="fig-chat-sequence-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <line class="group" x1="70" y1="55" x2="70" y2="675"/>
+      <line class="group" x1="210" y1="55" x2="210" y2="675"/>
+      <line class="group" x1="350" y1="55" x2="350" y2="675"/>
+      <line class="group" x1="490" y1="55" x2="490" y2="675"/>
+      <line class="group" x1="640" y1="55" x2="640" y2="675"/>
+      <rect class="box c1" x="15" y="15" width="110" height="40" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="70" y="39.5">Owner</tspan></text>
+      <rect class="box c2" x="155" y="15" width="110" height="40" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="210" y="39.5">Open WebUI</tspan></text>
+      <rect class="box c3" x="295" y="15" width="110" height="40" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="350" y="39.5">Gateway</tspan></text>
+      <rect class="box c4" x="435" y="15" width="110" height="40" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="490" y="39.5">Ollama</tspan></text>
+      <rect class="box c2" x="585" y="15" width="110" height="40" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="640" y="39.5">Tray</tspan></text>
+      <line class="arrow" x1="70" y1="120" x2="208" y2="120" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="140" y="106">pick "docs", send</tspan></text>
+      <circle class="step" cx="88" cy="120" r="9"/>
+      <text class="step-num" x="88" y="124" text-anchor="middle">1</text>
+      <line class="arrow" x1="210" y1="195" x2="348" y2="195" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="280" y="170">POST /v1/chat/</tspan><tspan x="280" dy="14">completions</tspan></text>
+      <circle class="step" cx="228" cy="195" r="9"/>
+      <text class="step-num" x="228" y="199" text-anchor="middle">2</text>
+      <path class="arrow" d="M350,245 L400,245 L400,295 L352,295" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <circle class="step" cx="375" cy="245" r="9"/>
+      <text class="step-num" x="375" y="249" text-anchor="middle">3</text>
+      <circle class="step" cx="375" cy="295" r="9"/>
+      <text class="step-num" x="375" y="299" text-anchor="middle">4</text>
+      <text class="label" text-anchor="start"><tspan x="414" y="249">key check</tspan></text>
+      <text class="label" text-anchor="start"><tspan x="414" y="299">route to private tier</tspan></text>
+      <line class="arrow" x1="350" y1="360" x2="488" y2="360" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="420" y="346">model call</tspan></text>
+      <circle class="step" cx="368" cy="360" r="9"/>
+      <text class="step-num" x="368" y="364" text-anchor="middle">5</text>
+      <line class="arrow" stroke-dasharray="6 4" x1="490" y1="410" x2="352" y2="410" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="420" y="396">answer</tspan></text>
+      <path class="arrow" d="M350,460 L400,460 L400,510 L352,510" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <circle class="step" cx="375" cy="460" r="9"/>
+      <text class="step-num" x="375" y="464" text-anchor="middle">6</text>
+      <circle class="step" cx="375" cy="510" r="9"/>
+      <text class="step-num" x="375" y="514" text-anchor="middle">7</text>
+      <text class="label" text-anchor="start"><tspan x="414" y="464">add "Used:" label</tspan></text>
+      <text class="label" text-anchor="start"><tspan x="414" y="514">write trace line</tspan></text>
+      <line class="arrow" stroke-dasharray="6 4" x1="350" y1="575" x2="212" y2="575" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="281" y="549">stream reply,</tspan><tspan x="281" dy="14">saved in webui.db</tspan></text>
+      <circle class="step" cx="332" cy="575" r="9"/>
+      <text class="step-num" x="332" y="579" text-anchor="middle">8</text>
+      <path class="arrow" d="M640,625 L690,625 L690,665 L642,665" marker-end="url(#fig-chat-sequence-arrow)"/>
+      <circle class="step" cx="665" cy="625" r="9"/>
+      <text class="step-num" x="665" y="629" text-anchor="middle">9</text>
+      <text class="label" text-anchor="end"><tspan x="630" y="623">read traces,</tspan><tspan x="630" dy="14">update Usage tab</tspan></text>
+    </svg>
+  </div>
+  <figcaption><em>The privacy rule is enforced when the config is built: the router can only reach private deployments.</em></figcaption>
+</figure>
+
+<p><strong>A second path: voice typing.</strong> The owner presses Ctrl+Alt+D in any app. Voice typing records the microphone, cuts it into phrases where the speaker pauses, and transcribes each phrase with Whisper on the GPU (<code>dictation/app.py</code>, <code>engine.py</code>). It then sends the raw text to the gateway's <code>local-small</code> alias with JSON mode and thinking off, so the model only tidies punctuation and fillers (<code>dictation/cleanup.py</code>). If the gateway fails or the reply looks wrong, the transcript is typed as heard. The text is pasted into the window that was in front when the owner started; if they switched windows, it goes to the clipboard instead. Whisper's work is counted in <code>traces/usage/voice-typing/</code>, the clean-up by the gateway's own trace.</p>
+</section>
+
+<section id="where-data-lives">
+<h2>Where data lives</h2>
+<p>Data sits in three places: the installed app's folder, the folders the owner chose for models and media, and Open WebUI's database. The source checkout only holds code once the app is installed.</p>
+<table>
+  <thead><tr><th>Store</th><th>What it holds</th><th>Where</th><th>Who writes it, who reads it</th></tr></thead>
+  <tbody>
+    <tr><td><code>.env</code></td><td>Every secret: gateway master key, orchestrator bearer, Claude's own keys, voice typing's key, Open WebUI's secret</td><td>app folder, git-ignored</td><td>installer writes; services read at start</td></tr>
+    <tr><td><code>machines/&lt;HOST&gt;.yaml</code></td><td>The machine profile: models, contexts, ports, folders, features, settings</td><td>app folder, git-ignored</td><td>installer, tray Settings and <strong>Start with the tray</strong> write; every part reads through <code>profile.resolve_profile</code></td></tr>
+    <tr><td><code>.run/pids</code>, <code>.run/logs</code></td><td>Each service's pid (with its start time) and log</td><td>app folder</td><td>tray writes; tray and <code>stack.py status</code> read</td></tr>
+    <tr><td><code>.run/install/</code></td><td>Installer state, plan and log</td><td>app folder</td><td>setup worker writes; installer window reads</td></tr>
+    <tr><td><code>.run/open-webui/webui.db</code></td><td>Chats, users, Open WebUI settings, uploads' paths</td><td>app folder</td><td>Open WebUI; the tray reads it read-only; <code>media provision</code> writes rows after a backup</td></tr>
+    <tr><td><code>.run/claude-access.json</code></td><td>Claude's on/off switch</td><td>app folder</td><td>tray writes; gateway and orchestrator re-read it on change</td></tr>
+    <tr><td><code>.run/dictation/</code></td><td>Voice typing and refine history, kept 30 minutes</td><td>app folder</td><td>voice typing</td></tr>
+    <tr><td><code>traces/litellm/</code>, <code>traces/usage/</code></td><td>One JSON line per model call; no prompt text</td><td>app folder</td><td>gateway and other model callers append; tray Usage tab reads</td></tr>
+    <tr><td><code>orchestrator/data/jobs.sqlite</code></td><td>Agent tool jobs</td><td>app folder</td><td>orchestrator</td></tr>
+    <tr><td>Ollama models</td><td>Model weights</td><td>the folder in the Ollama app's own Model location (wins over <code>OLLAMA_MODELS</code>)</td><td>Ollama</td></tr>
+    <tr><td>Hugging Face cache</td><td>Whisper, Kokoro, photo search and other downloaded models</td><td><code>HF_HOME</code>, beside the models</td><td>installer downloads; services read</td></tr>
+    <tr><td>Media folder</td><td>ComfyUI, voice typing's and photo search's environments, outputs</td><td><code>media.root</code></td><td>installer; services</td></tr>
+    <tr><td>Photo index</td><td>Thumbnails, vectors, keys</td><td><code>photo_search.data_dir</code>, outside every stack folder</td><td>photo search only; agents must never read it (<code>AGENTS.md</code> rule 12)</td></tr>
+    <tr><td><code>memory/</code></td><td>Lessons and state notes for agents</td><td>repository and app</td><td>agents, <code>record_lesson</code></td></tr>
+  </tbody>
+</table>
+<p><strong>Which copy wins.</strong> <code>install.cmd</code> copies the tracked files into <code>%LOCALAPPDATA%\Programs\AgentStack</code> with its own <code>.venv</code>, and brings <code>.env</code>, the profile, <code>.run</code>, traces and orchestrator data over once, only where the app has none yet (<code>scripts/stacklib/deploy.py</code>). From then on the installed app's copies are the real ones: a reinstall replaces its code but never its data, and <code>stack.py tray</code>, <code>start.cmd</code> and <code>stop.cmd</code> in a checkout hand over to the app (<code>--here</code> keeps the old in-checkout behaviour for development). The app keeps no path back to the checkout (<code>tests/test_deploy.py</code>).</p>
+
+<figure id="fig-checkout-to-app">
+  <div class="diagram">
+    <svg class="d" viewBox="0 0 720 220" role="img" aria-label="Code flows from the source checkout to the installed app on every install; data flows once, only if the app has none, and then lives only in the app, which uses the data files and the models and media folders.">
+      <title>Code flows from the source checkout to the installed app on every install; data flows once, only if the app has none, and then lives only in the app, which uses the data files and the models and media folders.</title>
+      <defs><marker id="fig-checkout-to-app-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <rect class="box c1" x="20" y="40" width="140" height="110" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="90" y="99.5">Source checkout</tspan></text>
+      <rect class="box c2" x="290" y="40" width="140" height="110" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="360" y="99.5">Installed app</tspan></text>
+      <rect class="box c4" x="560" y="10" width="140" height="80" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="630" y="38.5">Data</tspan><tspan class="sub" x="630" dy="16">.env, profile,</tspan><tspan class="sub" x="630" dy="16">.run, traces</tspan></text>
+      <rect class="box c4" x="560" y="120" width="140" height="80" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="630" y="156.5">Models and media</tspan><tspan class="sub" x="630" dy="16">folders</tspan></text>
+      <line class="arrow" x1="160" y1="80" x2="290" y2="80" marker-end="url(#fig-checkout-to-app-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="225" y="56">install.cmd: code</tspan><tspan x="225" dy="14">every time</tspan></text>
+      <line class="arrow" stroke-dasharray="6 4" x1="160" y1="120" x2="290" y2="120" marker-end="url(#fig-checkout-to-app-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="225" y="140">data once, only</tspan><tspan x="225" dy="14">if missing</tspan></text>
+      <line class="arrow" x1="430" y1="70" x2="560" y2="50" marker-end="url(#fig-checkout-to-app-arrow)"/>
+      <line class="arrow" x1="430" y1="120" x2="560" y2="160" marker-end="url(#fig-checkout-to-app-arrow)"/>
+    </svg>
+  </div>
+  <figcaption><em>Code flows from the checkout on every install; data flows once and then lives only in the app.</em></figcaption>
+</figure>
+</section>
+
+<section id="repo-map">
+<h2>Repository map</h2>
+<p>The folders form layers. The top layer is the command-line tool and the two windows; they use the library; the library uses only data files. The services (<code>orchestrator/</code>, <code>infrastructure/litellm/</code>, <code>photosearch/</code>) stand apart and borrow only two small, standard-library-only modules from the library. Nothing enforces this with a test; it is a convention.</p>
+
+<figure id="fig-layers">
+  <div class="diagram">
+    <svg class="d" viewBox="0 0 720 470" role="img" aria-label="The repository's layers: scripts use the library, the library uses only data files, the services borrow two small modules from the library, and stack.py build turns the inputs into generated files.">
+      <title>The repository's layers: scripts use the library, the library uses only data files, the services borrow two small modules from the library, and stack.py build turns the inputs into generated files.</title>
+      <defs><marker id="fig-layers-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+      <rect class="box c1" x="30" y="20" width="220" height="70" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="140" y="43.5">scripts/</tspan><tspan class="sub" x="140" dy="16">stack.py, tray.py,</tspan><tspan class="sub" x="140" dy="16">installer.py</tspan></text>
+      <rect class="box c2" x="30" y="170" width="220" height="70" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="140" y="201.5">scripts/stacklib/</tspan><tspan class="sub" x="140" dy="16">(library)</tspan></text>
+      <rect class="box c4" x="30" y="320" width="220" height="100" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="140" y="358.5">agents/,</tspan><tspan class="sub" x="140" dy="16">machines/_defaults.yaml,</tspan><tspan class="sub" x="140" dy="16">policy/, config/</tspan></text>
+      <rect class="box c3" x="470" y="170" width="220" height="90" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="580" y="203.5">orchestrator/,</tspan><tspan class="sub" x="580" dy="16">infrastructure/litellm/,</tspan><tspan class="sub" x="580" dy="16">photosearch/</tspan></text>
+      <rect class="box box" x="470" y="320" width="220" height="130" rx="8"/>
+      <text text-anchor="middle"><tspan class="name" x="580" y="365.5">generated:</tspan><tspan class="sub" x="580" dy="16">.claude/agents, .opencode,</tspan><tspan class="sub" x="580" dy="16">config/openwebui, evals,</tspan><tspan class="sub" x="580" dy="16">winget, litellm config</tspan></text>
+      <line class="arrow" x1="140" y1="90" x2="140" y2="170" marker-end="url(#fig-layers-arrow)"/>
+      <line class="arrow" x1="140" y1="240" x2="140" y2="320" marker-end="url(#fig-layers-arrow)"/>
+      <line class="arrow" stroke-dasharray="6 4" x1="470" y1="205" x2="250" y2="205" marker-end="url(#fig-layers-arrow)"/>
+      <text class="label" text-anchor="middle"><tspan x="360" y="183">claude_access,</tspan><tspan x="360" dy="14">usage_log only</tspan></text>
+      <line class="arrow" x1="250" y1="235" x2="470" y2="355" marker-end="url(#fig-layers-arrow)"/>
+      <text class="label" text-anchor="start"><tspan x="330" y="325">stack.py build</tspan></text>
+    </svg>
+  </div>
+  <figcaption><em>Edit the inputs at the bottom; the build writes the generated files on the right.</em></figcaption>
+</figure>
+
+<table>
+  <thead><tr><th>Folder</th><th>What is in it</th></tr></thead>
+  <tbody>
+    <tr><td><code>agents/</code></td><td>One YAML per department plus <code>_common.md</code>, the source of every generated agent file</td></tr>
+    <tr><td><code>machines/</code></td><td><code>_defaults.yaml</code> (hardware classes, ports, defaults); each PC's own profile is local and git-ignored</td></tr>
+    <tr><td><code>scripts/</code></td><td><code>stack.py</code> (every command), <code>tray.py</code>, <code>installer.py</code>, <code>retro.py</code>, <code>hooks/</code>, <code>setup.ps1</code>/<code>.sh</code></td></tr>
+    <tr><td><code>scripts/stacklib/</code></td><td>The library: services, profile, build, install, deploy, features, usage, theme, web filter and more</td></tr>
+    <tr><td><code>scripts/stacklib/dictation/</code></td><td>Voice typing, refine and read aloud; runs in its own environment under the media folder</td></tr>
+    <tr><td><code>orchestrator/</code></td><td>The agent tools MCP server and its job store</td></tr>
+    <tr><td><code>infrastructure/litellm/</code></td><td>Gateway hooks (<code>custom_auth.py</code>, <code>custom_callbacks.py</code>) and the generated <code>config.yaml</code></td></tr>
+    <tr><td><code>photosearch/</code></td><td>The photo search service (its own environment)</td></tr>
+    <tr><td><code>config/</code></td><td><code>installer.yaml</code> (every version, URL and model list), Open WebUI models and functions, ComfyUI workflows, Continue</td></tr>
+    <tr><td><code>policy/</code></td><td><code>privacy.yaml</code> (external models off), <code>web-filter.yaml</code> (blocked sites)</td></tr>
+    <tr><td><code>evals/</code></td><td>Generated promptfoo gates per department</td></tr>
+    <tr><td><code>tests/</code></td><td>pytest suite, including the invariant tests below</td></tr>
+    <tr><td><code>skills/</code>, <code>.claude/skills/</code></td><td>The owner's skills library; project skills such as <code>/retro</code> and <code>/claude-security-audit</code></td></tr>
+    <tr><td><code>memory/</code></td><td><code>state.md</code> (measurements, open items) and <code>lessons.md</code> (append-only lessons)</td></tr>
+    <tr><td><code>retro/</code>, <code>traces/</code></td><td>Retrospective reports; runtime traces (git-ignored)</td></tr>
+    <tr><td><code>docs/</code></td><td>Manuals, design record, knowledge base, this page</td></tr>
+    <tr><td><code>winget/</code></td><td>Generated Windows package configurations</td></tr>
+  </tbody>
+</table>
+</section>
+
+<section id="build-run">
+<h2>Build and run</h2>
+<p>To install and run the stack on Windows, double-click <code>install.cmd</code> in a checkout; it installs the app and opens the installer. The <a href="../manuals/installation.md">installation manual</a> has every step. For development from a checkout:</p>
+<pre><code>uv sync</code></pre>
+<pre><code>uv run scripts/stack.py doctor --write-profile</code></pre>
+<pre><code>uv run scripts/stack.py build</code></pre>
+<pre><code>uv run scripts/stack.py tray --here</code></pre>
+<pre><code>uv run --with pytest python -m pytest -q</code></pre>
+<p>Use <code>python -m pytest</code>, not <code>pytest</code>: Smart App Control has blocked the <code>pytest.exe</code> launcher, and a bare <code>uv run pytest</code> can pick up a pytest outside the project. <code>uv run scripts/stack.py smoke</code> checks the gateway and the agent tools end to end once services are up.</p>
+</section>
+
+<section id="ground-rules">
+<h2>Ground rules for contributors</h2>
+<p>These are the rules that break the app or get a change rejected when ignored. The full list is in <a href="../../AGENTS.md"><code>AGENTS.md</code></a>.</p>
+<ul>
+  <li><strong>Never edit generated files</strong> (<code>.claude/agents/</code>, <code>.opencode/agents/</code>, <code>config/openwebui/*.json</code>, <code>evals/*/</code>, <code>infrastructure/litellm/config.yaml</code>, <code>winget/</code>). Edit <code>agents/*.yaml</code>, <code>machines/*.yaml</code> or <code>agents/_common.md</code> and run <code>stack.py build</code>, or the next build silently undoes the change.</li>
+  <li><strong>Private first.</strong> No outside model in a router tier, fallback, default or embedding alias. <code>check_private</code> in <code>litellm_build.py</code> fails the build if one appears.</li>
+  <li><strong>The repository is public.</strong> Never write the owner's name, email, computer or account name, or a secret into a tracked file, commit or PR. <code>tests/test_personal_info.py</code> fails when this machine's names appear in a file git would publish. Link the project's own PRs as plain <code>PR #N</code>.</li>
+  <li><strong>Hardware values come from the profile</strong>, never from code, and the profile is never committed.</li>
+  <li><strong>Everything the stack adds shows in the tray and is counted.</strong> A new service needs its tray label and role, a place in <code>services.SERVICE_ORDER</code>, a <code>PAS-&lt;Name&gt;</code> process name, and a way its model use is counted. <code>tests/test_tray_coverage.py</code> and <code>tests/test_procname.py</code> check this.</li>
+  <li><strong>Secrets live only in <code>.env</code></strong>, and Claude Code gets keys of its own, never the stack's.</li>
+  <li><strong>Never pass <code>temperature</code>, <code>top_p</code> or <code>top_k</code> to Anthropic models</strong>; they answer HTTP 400.</li>
+  <li><strong>Photo search is for the owner in Open WebUI only.</strong> Never read its index or the owner's photo folders; test with <code>stack.py photos selftest</code>, which uses generated pictures.</li>
+  <li><strong>Python runs through <code>uv run</code></strong>, scripts stay cross-platform, and commit messages use a conventional prefix.</li>
+</ul>
+</section>
+
+<section id="start-reading">
+<h2>Where to start reading</h2>
+<table>
+  <thead><tr><th>To change...</th><th>Start in</th><th>Then read</th></tr></thead>
+  <tbody>
+    <tr><td>A department's prompt, tiers or evals</td><td><code>agents/&lt;id&gt;.yaml</code></td><td><code>scripts/stacklib/agents_build.py</code></td></tr>
+    <tr><td>Which local model or context a PC uses</td><td><code>machines/_defaults.yaml</code></td><td><code>scripts/stacklib/profile.py</code>, <code>stacklib/settings.py</code></td></tr>
+    <tr><td>Gateway aliases, routing or the privacy check</td><td><code>scripts/stacklib/litellm_build.py</code></td><td><code>policy/privacy.yaml</code></td></tr>
+    <tr><td>The "Used:" label or trace fields</td><td><code>infrastructure/litellm/custom_callbacks.py</code></td><td><code>tests/test_model_label.py</code></td></tr>
+    <tr><td>Claude's keys and switch</td><td><code>scripts/stacklib/claude_access.py</code></td><td><code>infrastructure/litellm/custom_auth.py</code>, <code>orchestrator/access.py</code></td></tr>
+    <tr><td>Add a service</td><td><code>scripts/stacklib/services.py</code></td><td><code>stacklib/procname.py</code>, <code>scripts/tray.py</code> (LABELS, ROLES), <code>stacklib/usage.py</code></td></tr>
+    <tr><td>How a model call is counted</td><td><code>scripts/stacklib/usage.py</code></td><td><code>scripts/stacklib/usage_log.py</code></td></tr>
+    <tr><td>The tray window</td><td><code>scripts/tray.py</code></td><td><code>scripts/stacklib/theme.py</code></td></tr>
+    <tr><td>Installer features and steps</td><td><code>scripts/stacklib/features.py</code></td><td><code>scripts/stacklib/install.py</code>, <code>config/installer.yaml</code>, <code>scripts/installer.py</code></td></tr>
+    <tr><td>The installed app's copy rules</td><td><code>scripts/stacklib/deploy.py</code></td><td><code>tests/test_deploy.py</code></td></tr>
+    <tr><td>Voice typing, refine, read aloud</td><td><code>scripts/stacklib/dictation/app.py</code></td><td><code>cleanup.py</code>, <code>refiner.py</code>, <code>tts.py</code>, <code>control.py</code></td></tr>
+    <tr><td>Photo search</td><td><code>photosearch/server.py</code></td><td><code>photosearch/service.py</code>, <code>scripts/stacklib/photos.py</code></td></tr>
+    <tr><td>Blocked sites</td><td><code>policy/web-filter.yaml</code></td><td><code>scripts/stacklib/webfilter.py</code></td></tr>
+  </tbody>
+</table>
+</section>
+
+<section id="glossary-and-acronyms">
+<h2>Glossary and acronyms</h2>
+<table>
+  <thead><tr><th>Term</th><th>Meaning in this project</th></tr></thead>
+  <tbody>
+    <tr><td>Alias</td><td>A model name the gateway offers (<code>docs</code>, <code>local-primary</code>), mapped to one or more real deployments.</td></tr>
+    <tr><td>Agent tools</td><td>The orchestrator: an MCP server with <code>delegate</code>, <code>get_job</code>, <code>cancel_job</code>, <code>record_lesson</code>.</td></tr>
+    <tr><td>Department</td><td>One of six agent roles (<code>app-dev</code>, <code>testing</code>, <code>security</code>, <code>devops</code>, <code>code-review</code>, <code>docs</code>), defined in <code>agents/</code>.</td></tr>
+    <tr><td>Deployment</td><td>One concrete model behind the gateway, with its options and its <code>data_class</code>.</td></tr>
+    <tr><td>Feature</td><td>Something the installer can install or remove (images, voice typing, photo search...), listed in <code>stacklib/features.py</code>.</td></tr>
+    <tr><td>Installed app</td><td>The copy of the stack in <code>%LOCALAPPDATA%\Programs\AgentStack</code> that actually runs.</td></tr>
+    <tr><td>Machine profile</td><td><code>machines/&lt;HOST&gt;.yaml</code>, this PC's settings; merged over <code>machines/_defaults.yaml</code>.</td></tr>
+    <tr><td>Model label</td><td>The <code>**Used:**</code> line the gateway adds to each chat reply.</td></tr>
+    <tr><td>Profile A / profile B</td><td>Claude Code on the owner's subscription (A) or pointed at the local gateway (B).</td></tr>
+    <tr><td>Refine</td><td>Rewriting selected text in any app with the local model.</td></tr>
+    <tr><td>Setup worker</td><td>The background process that runs install, repair and remove steps.</td></tr>
+    <tr><td>Tier</td><td>A level in a department's router: <code>local-small</code>, <code>local-primary</code>, <code>local-reviewer</code>.</td></tr>
+    <tr><td>Tray</td><td>The app in the notification area that runs the services and shows their state.</td></tr>
+  </tbody>
+</table>
+<p>Domain terms (KV cache, quantization, diffusion and more) are in the knowledge base's <a href="../knowledge/GLOSSARY.md"><code>GLOSSARY.md</code></a>.</p>
+<h3>Acronyms</h3>
+<table id="acronyms">
+  <thead><tr><th>Acronym</th><th>Stands for</th><th>In this project</th></tr></thead>
+  <tbody>
+<tr><td>AI</td><td>Artificial intelligence</td><td>Here, the local models and the agents that use them.</td></tr>
+<tr><td>ASR</td><td>Automatic speech recognition</td><td>The same job as STT; the word benchmarks and model cards use.</td></tr>
+<tr><td>CPU</td><td>Central processing unit</td><td>The processor; runs the models that do not fit or need no GPU (Kokoro, Parakeet).</td></tr>
+<tr><td>CUDA</td><td>Compute Unified Device Architecture</td><td>NVIDIA's GPU programming platform; Whisper, Kokoro and ComfyUI use it on the GPU.</td></tr>
+<tr><td>DLL</td><td>Dynamic-link library</td><td>A Windows code library; CUDA and espeak-ng DLLs need help to load.</td></tr>
+<tr><td>DPI</td><td>Dots per inch</td><td>Screen scaling; the installer declares DPI awareness so its text stays sharp at 150 %.</td></tr>
+<tr><td>FIM</td><td>Fill in the middle</td><td>Editor autocomplete; the small <code>qwen2.5-coder</code> base model does it.</td></tr>
+<tr><td>G2P</td><td>Grapheme to phoneme</td><td>The text-to-speech step that turns letters into sounds (espeak-ng, misaki, the Thai front-end).</td></tr>
+<tr><td>GGUF</td><td>GPT-Generated Unified Format</td><td>The model file format of llama.cpp and Ollama; Canary-Qwen ships as one too.</td></tr>
+<tr><td>GPU</td><td>Graphics processing unit</td><td>The graphics card; it runs the models.</td></tr>
+<tr><td>HF</td><td>Hugging Face</td><td>The model hub; <code>HF_HOME</code> is its local cache, beside the models.</td></tr>
+<tr><td>HTTP</td><td>Hypertext Transfer Protocol</td><td>How every part of the stack talks to another, on 127.0.0.1.</td></tr>
+<tr><td>IPA</td><td>International Phonetic Alphabet</td><td>The sound symbols espeak-ng writes and Kokoro reads.</td></tr>
+<tr><td>JSONL</td><td>JSON Lines</td><td>One JSON object per line; the format of every file under <code>traces/</code>.</td></tr>
+<tr><td>KV cache</td><td>Key-value cache</td><td>The memory a model keeps of what it has read; it grows with the context size.</td></tr>
+<tr><td>LLM</td><td>Large language model</td><td>The chat and coding models Ollama runs.</td></tr>
+<tr><td>MCP</td><td>Model Context Protocol</td><td>How Claude Code, OpenCode and Open WebUI call the orchestrator's tools.</td></tr>
+<tr><td>MoE</td><td>Mixture of experts</td><td>A model that uses a few of many sub-networks per token, such as the 35B coder.</td></tr>
+<tr><td>ONNX</td><td>Open Neural Network Exchange</td><td>A model file format; ONNX Runtime runs Kokoro, Piper, Parakeet and the voice detector.</td></tr>
+<tr><td>OTLP</td><td>OpenTelemetry Protocol</td><td>How LiteLLM sends traces to Phoenix.</td></tr>
+<tr><td>PAS</td><td>Personal agent stack (inferred from the repository name)</td><td>The prefix of every process the stack starts: <code>PAS-&lt;Name&gt;.exe</code>.</td></tr>
+<tr><td>PC</td><td>Personal computer</td><td>The one Windows machine the stack runs on.</td></tr>
+<tr><td>PR</td><td>Pull request</td><td>A proposed change on GitHub; cited as plain <code>PR #N</code>.</td></tr>
+<tr><td>RAG</td><td>Retrieval-augmented generation</td><td>Open WebUI's document search; its embeddings go through the gateway.</td></tr>
+<tr><td>RANSAC</td><td>Random sample consensus</td><td>Photo search's check that matched points between two photos agree on one shape.</td></tr>
+<tr><td>RPC</td><td>Remote procedure call</td><td>JSON-RPC is the message format MCP uses.</td></tr>
+<tr><td>SAC</td><td>Smart App Control</td><td>Windows' reputation check on every program and module; the reason for many install choices.</td></tr>
+<tr><td>SAPI</td><td>Speech Application Programming Interface</td><td>Windows' own voices, read aloud's fallback.</td></tr>
+<tr><td>SIFT</td><td>Scale-invariant feature transform</td><td>Photo search's way to find the same points in two photos.</td></tr>
+<tr><td>SQLite</td><td>(a name, not an acronym)</td><td>The single-file database behind <code>webui.db</code>, the job store and the photo catalog.</td></tr>
+<tr><td>STT / TTS</td><td>Speech to text / text to speech</td><td>Voice typing and read aloud.</td></tr>
+<tr><td>UAC</td><td>User Account Control</td><td>The Windows prompt for administrator rights; a few install steps need it.</td></tr>
+<tr><td>URL</td><td>Uniform Resource Locator</td><td>A web address.</td></tr>
+<tr><td>VAD</td><td>Voice activity detection</td><td>Finds where speech starts and stops, so voice typing can cut phrases.</td></tr>
+<tr><td>VRAM</td><td>Video RAM</td><td>The GPU's own memory (12 GB on the reference machine).</td></tr>
+<tr><td>YAML</td><td>YAML Ain't Markup Language</td><td>The text format of agents, profiles, policies and the installer catalog.</td></tr>
+</tbody>
+</table>
+</section>
+
+<section id="further-reading">
+<h2>Further reading</h2>
+<ul>
+  <li><a href="../knowledge/README.md">Knowledge base</a>: the subjects the stack rests on, from local inference to text to speech.</li>
+  <li><a href="../design/DECISIONS.md">Design decisions</a>: every decision with its reasons and the options turned down.</li>
+  <li><a href="../ORCHESTRATOR-DESIGN.md"><code>ORCHESTRATOR-DESIGN.md</code></a>: the original single-user design and its measurements.</li>
+  <li>Manuals: <a href="../manuals/installation.md">installation</a>, <a href="../manuals/user-guide.md">user guide</a>, <a href="../manuals/troubleshooting.md">troubleshooting</a>, <a href="../manuals/choosing-drives.md">choosing drives</a>.</li>
+</ul>
+</section>
+
+<footer>
+  <p>Checked against the code on 2026-12-05. Generated from <code>docs/learn/how-personal-agent-stack-works.md</code>.</p>
+</footer>
+</main>
+</div>
+
+<script>
+/* Optional: highlight the section in view in the table of contents.
+   The page reads the same without it. */
+(() => {
+  const links = new Map();
+  document.querySelectorAll('nav.toc a[href^="#"]').forEach(a => links.set(a.getAttribute('href').slice(1), a));
+  if (!('IntersectionObserver' in window) || links.size === 0) return;
+  const observer = new IntersectionObserver(entries => {
+    entries.forEach(entry => {
+      if (!entry.isIntersecting) return;
+      links.forEach(a => a.removeAttribute('aria-current'));
+      const link = links.get(entry.target.id);
+      if (link) link.setAttribute('aria-current', 'true');
+    });
+  }, { rootMargin: '0px 0px -75% 0px' });
+  links.forEach((_, id) => {
+    const target = document.getElementById(id);
+    if (target) observer.observe(target);
+  });
+})();
+</script>
+</body>
+</html>
